@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="description" content="PianoScroll: segui lo spartito mentre suoni il pianoforte. Gratis, dal telefono o dal tablet.">
+<title>PianoScroll</title>
+<script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.8.7/build/opensheetmusicdisplay.min.js"></script>
+<style>
+  :root {
+    --ink: #1d2433; --muted: #6b7385; --line: #e3e6ec; --bg: #f5f6f8;
+    --accent: #c2410c; --accent-dark: #9a3412; --soft: #fff4ed; --panel: #fff;
+    --bar: 76px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         color: var(--ink); background: var(--bg); }
+  button { font: inherit; cursor: pointer; color: inherit; }
+
+  /* ---------- Barra superiore ---------- */
+  header {
+    position: sticky; top: 0; z-index: 40; background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 14px; padding-top: max(10px, env(safe-area-inset-top));
+  }
+  .brand { font-weight: 700; font-size: 18px; white-space: nowrap; }
+  .brand span { color: var(--accent); }
+  #title { flex: 1; min-width: 0; color: var(--muted); font-size: 14px;
+           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .btn {
+    border: 1px solid var(--line); background: var(--panel);
+    padding: 9px 14px; border-radius: 10px; font-size: 15px; white-space: nowrap;
+  }
+  .btn:active { background: #f0f1f4; }
+
+  /* ---------- Contenuto ---------- */
+  main { padding: 14px 10px calc(var(--bar) + 30px + env(safe-area-inset-bottom)); }
+  #score { background: #fff; border: 1px solid var(--line); border-radius: 12px;
+           padding: 4px 0; display: none; overflow: hidden; }
+
+  #welcome { max-width: 560px; margin: 4vh auto 0; text-align: center; padding: 0 6px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 16px;
+          padding: 28px 22px; }
+  #welcome h1 { font-size: 22px; margin: 0 0 8px; }
+  #welcome p { color: var(--muted); line-height: 1.5; margin: 8px 0; font-size: 15px; }
+  .primary {
+    display: block; width: 100%; margin-top: 14px; background: var(--accent); color: #fff;
+    border: none; padding: 15px; border-radius: 12px; font-size: 17px; font-weight: 600;
+  }
+  .primary:active { background: var(--accent-dark); }
+  .secondary {
+    display: block; width: 100%; margin-top: 10px; background: #fff; color: var(--ink);
+    border: 1px solid var(--line); padding: 14px; border-radius: 12px; font-size: 16px;
+  }
+  .link { background: none; border: none; color: var(--accent); font-size: 15px;
+          padding: 10px; margin-top: 6px; text-decoration: underline; }
+  #resumeBtn { display: none; }
+
+  /* ---------- Barra comandi in basso ---------- */
+  #player {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    background: var(--panel); border-top: 1px solid var(--line);
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    display: none; align-items: center; gap: 12px;
+    box-shadow: 0 -4px 16px rgba(0,0,0,.05);
+  }
+  #player.show { display: flex; }
+  .round {
+    width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--line);
+    background: #fff; display: grid; place-items: center; font-size: 16px; flex: none;
+  }
+  .play {
+    width: 60px; height: 60px; border-radius: 50%; border: none; flex: none;
+    background: var(--accent); color: #fff; font-size: 22px; display: grid; place-items: center;
+  }
+  .play:active { background: var(--accent-dark); }
+  .tempo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .tempo-top { display: flex; justify-content: space-between; font-size: 13px;
+               color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; gap: 8px; }
+  .tempo-top b { color: var(--ink); font-weight: 600; }
+  input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; margin: 0; }
+
+  /* ---------- Pannello impostazioni ---------- */
+  .backdrop { position: fixed; inset: 0; background: rgba(20,24,33,.4); z-index: 60;
+              display: none; }
+  .backdrop.show { display: block; }
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 61; background: #fff;
+    border-radius: 18px 18px 0 0; max-width: 620px; margin: 0 auto;
+    padding: 10px 20px calc(20px + env(safe-area-inset-bottom));
+    transform: translateY(105%); transition: transform .22s ease;
+    max-height: 85vh; overflow-y: auto;
+  }
+  .sheet.show { transform: translateY(0); }
+  .grab { width: 40px; height: 5px; border-radius: 3px; background: #d5d9e0; margin: 0 auto 14px; }
+  .sheet h3 { margin: 4px 0 14px; font-size: 18px; }
+  .setting { padding: 14px 0; border-top: 1px solid var(--line); }
+  .setting:first-of-type { border-top: none; }
+  .setting .label { font-size: 14px; color: var(--muted); margin-bottom: 8px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { flex: 1; border: none; background: #fff; padding: 11px 4px; font-size: 14px; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--soft); color: var(--accent-dark); font-weight: 600; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .toggle { position: relative; width: 52px; height: 30px; flex: none; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .toggle span { position: absolute; inset: 0; background: #d5d9e0; border-radius: 30px;
+                 transition: background .15s; }
+  .toggle span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px;
+                        height: 24px; border-radius: 50%; background: #fff; transition: left .15s;
+                        box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+  .toggle input:checked + span { background: var(--accent); }
+  .toggle input:checked + span::after { left: 25px; }
+  .size { display: flex; gap: 8px; align-items: center; }
+  .size output { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+
+  /* ---------- Messaggi ---------- */
+  #modal { position: fixed; inset: 0; background: rgba(20,24,33,.45); z-index: 80;
+           display: none; align-items: center; justify-content: center; padding: 18px; }
+  #modal.show { display: flex; }
+  .modal-box { background: #fff; border-radius: 16px; padding: 22px; max-width: 480px;
+               width: 100%; max-height: 85vh; overflow-y: auto; }
+  .modal-box h3 { margin: 0 0 10px; font-size: 19px; }
+  .modal-box .body { color: #3a4152; line-height: 1.55; font-size: 15px; }
+  .modal-box ul, .modal-box ol { padding-left: 20px; }
+  .modal-box li { margin: 6px 0; }
+  .modal-box .actions { text-align: right; margin-top: 16px; }
+
+  #busy { position: fixed; inset: 0; background: rgba(245,246,248,.92); z-index: 90;
+          display: none; align-items: center; justify-content: center; text-align: center; }
+  #busy.show { display: flex; }
+  .spinner { width: 40px; height: 40px; margin: 0 auto 14px; border-radius: 50%;
+             border: 4px solid #e3e6ec; border-top-color: var(--accent);
+             animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- Conversione PDF / foto ---------- */
+  #convert { position: fixed; inset: 0; z-index: 85; background: #f5f6f8;
+             display: none; align-items: center; justify-content: center; padding: 24px; }
+  #convert.show { display: flex; }
+  .conv-box { width: 100%; max-width: 440px; text-align: center; }
+  .conv-box h2 { font-size: 20px; margin: 0 0 6px; }
+  #convStage { font-size: 16px; font-weight: 600; margin-top: 18px; min-height: 22px; }
+  #convDetail { color: var(--muted); font-size: 14px; margin-top: 6px; line-height: 1.5; min-height: 42px; }
+  .bar { height: 10px; background: #e3e6ec; border-radius: 6px; overflow: hidden; margin-top: 14px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+  #convTip { font-size: 13px; color: var(--muted); margin-top: 18px; line-height: 1.5; }
+  #convCancel { margin-top: 20px; }
+  .credits { font-size: 13px; color: var(--muted); line-height: 1.55; }
+
+  #toast { position: fixed; left: 50%; transform: translateX(-50%);
+           bottom: calc(var(--bar) + 26px + env(safe-area-inset-bottom));
+           background: #1d2433; color: #fff; padding: 10px 16px; border-radius: 10px;
+           font-size: 14px; z-index: 70; opacity: 0; transition: opacity .25s;
+           pointer-events: none; width: max-content; max-width: 90vw; text-align: center; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">Piano<span>Scroll</span></div>
+  <div id="title"></div>
+  <button class="btn" id="openBtn" style="display:none">Apri</button>
+</header>
+
+<main>
+  <section id="welcome">
+    <div class="card">
+      <h1>Segui lo spartito mentre suoni</h1>
+      <p>Apri uno spartito in <b>PDF</b>, una <b>foto</b> o un file <b>MusicXML</b>:
+         PianoScroll lo legge, lo suona al tempo giusto e ti mostra con un cursore dove sei arrivato.</p>
+      <button class="primary" id="openBtn2">Apri uno spartito</button>
+      <button class="secondary" id="cameraBtn">Fotografa lo spartito</button>
+      <button class="secondary" id="resumeBtn"></button>
+      <button class="secondary" id="demoBtn">Prova con un brano di esempio</button>
+      <button class="link" id="helpBtn">Consigli per un buon risultato</button>
+      <button class="link" id="infoBtn" style="display:block;margin:0 auto">Informazioni</button>
+    </div>
+  </section>
+  <div id="score"></div>
+</main>
+
+<div id="player">
+  <button class="round" id="stopBtn" aria-label="Torna all'inizio">&#9632;</button>
+  <button class="play" id="playBtn" aria-label="Suona">&#9654;</button>
+  <div class="tempo">
+    <div class="tempo-top"><span id="position"></span><b id="speedOut"></b></div>
+    <input type="range" id="speed" min="25" max="150" step="5" value="100" aria-label="Tempo">
+  </div>
+  <button class="round" id="settingsBtn" aria-label="Impostazioni">&#9881;</button>
+</div>
+
+<div class="backdrop" id="backdrop"></div>
+<div class="sheet" id="sheet" role="dialog" aria-label="Impostazioni">
+  <div class="grab"></div>
+  <h3>Impostazioni</h3>
+  <div class="setting" id="handsSetting">
+    <div class="label">Fai suonare</div>
+    <div class="seg" id="hands">
+      <button data-v="all" class="on">Entrambe le mani</button>
+      <button data-v="0">Mano destra</button>
+      <button data-v="1">Mano sinistra</button>
+    </div>
+  </div>
+  <div class="setting">
+    <div class="row">
+      <div>Metronomo</div>
+      <label class="toggle"><input type="checkbox" id="metro"><span></span></label>
+    </div>
+  </div>
+  <div class="setting">
+    <div class="label">Volume</div>
+    <input type="range" id="volume" min="0" max="100" value="70" aria-label="Volume">
+  </div>
+  <div class="setting">
+    <div class="row">
+      <div>Grandezza spartito</div>
+      <div class="size">
+        <button class="round" id="zoomOut" aria-label="Riduci">&minus;</button>
+        <output id="zoomOut2">100%</output>
+        <button class="round" id="zoomIn" aria-label="Ingrandisci">+</button>
+      </div>
+    </div>
+  </div>
+  <div class="setting">
+    <button class="secondary" id="openBtn3" style="margin-top:0">Apri un altro spartito</button>
+    <button class="secondary" id="saveXmlBtn" style="display:none">Salva lo spartito letto (MusicXML)</button>
+    <button class="link" id="helpBtn2">Consigli per un buon risultato</button>
+    <button class="link" id="infoBtn2">Informazioni</button>
+  </div>
+</div>
+
+<input type="file" id="fileInput" multiple hidden>
+<input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+
+<div id="convert" role="dialog" aria-live="polite">
+  <div class="conv-box">
+    <h2>Leggo lo spartito</h2>
+    <div id="convStage">Preparazione…</div>
+    <div class="bar"><div id="convBar"></div></div>
+    <div id="convDetail"></div>
+    <div id="convTip">La lettura avviene sul tuo telefono: lo spartito non viene inviato a nessuno.
+      Tieni l'app aperta e lo schermo acceso.</div>
+    <button class="btn" id="convCancel">Annulla</button>
+  </div>
+</div>
+
+<div id="busy"><div><div class="spinner"></div><div id="busyText">Attendere…</div></div></div>
+
+<div id="modal">
+  <div class="modal-box">
+    <h3 id="modalTitle"></h3>
+    <div class="body" id="modalBody"></div>
+    <div class="actions"><button class="btn" id="modalOk">OK</button></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+// =====================================================================
+// RIFERIMENTI E STATO
+// =====================================================================
+const $ = (id) => document.getElementById(id);
+const ui = {
+  title: $("title"), openBtn: $("openBtn"), openBtn2: $("openBtn2"), openBtn3: $("openBtn3"),
+  resumeBtn: $("resumeBtn"), demoBtn: $("demoBtn"), helpBtn: $("helpBtn"), helpBtn2: $("helpBtn2"),
+  fileInput: $("fileInput"), welcome: $("welcome"), score: $("score"),
+  player: $("player"), playBtn: $("playBtn"), stopBtn: $("stopBtn"), position: $("position"),
+  speed: $("speed"), speedOut: $("speedOut"), settingsBtn: $("settingsBtn"),
+  backdrop: $("backdrop"), sheet: $("sheet"), hands: $("hands"), handsSetting: $("handsSetting"),
+  metro: $("metro"), volume: $("volume"), zoomIn: $("zoomIn"), zoomOut: $("zoomOut"),
+  zoomLabel: $("zoomOut2"), busy: $("busy"), busyText: $("busyText"),
+  modal: $("modal"), modalTitle: $("modalTitle"), modalBody: $("modalBody"),
+  modalOk: $("modalOk"), toast: $("toast"),
+  cameraBtn: $("cameraBtn"), cameraInput: $("cameraInput"), infoBtn: $("infoBtn"), infoBtn2: $("infoBtn2"),
+  saveXmlBtn: $("saveXmlBtn"), convert: $("convert"), convStage: $("convStage"), convBar: $("convBar"),
+  convDetail: $("convDetail"), convCancel: $("convCancel"),
+};
+
+const S = {
+  osmd: null, loaded: false, playing: false,
+  steps: [], clicks: [], endBase: 0, baseBpm: 120, idx: 0,
+  speed: 1, zoom: 1, hands: "all", metronome: false,
+  anchorCtx: 0, anchorBase: 0, schedIdx: 0, clickIdx: 0,
+  timer: null, raf: null, voices: new Set(), wakeLock: null,
+  renderedWidth: 0, converted: null,
+};
+
+// =====================================================================
+// MEMORIA LOCALE (impostazioni e ultimo spartito)
+// =====================================================================
+const Store = {
+  get(k, def) { try { const v = localStorage.getItem("ps_" + k); return v === null ? def : JSON.parse(v); } catch (e) { return def; } },
+  set(k, v) { try { localStorage.setItem("ps_" + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del(k) { try { localStorage.removeItem("ps_" + k); } catch (e) { /* niente */ } },
+};
+
+// =====================================================================
+// MESSAGGI
+// =====================================================================
+function showModal(title, html) {
+  ui.modalTitle.textContent = title; ui.modalBody.innerHTML = html;
+  ui.modal.classList.add("show");
+}
+ui.modalOk.onclick = () => ui.modal.classList.remove("show");
+function esc(t) { const d = document.createElement("div"); d.textContent = t; return d.innerHTML; }
+let toastTimer = null;
+function toast(msg, ms = 3000) {
+  ui.toast.textContent = msg; ui.toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ui.toast.classList.remove("show"), ms);
+}
+function busy(on, text = "Attendere…") { ui.busy.classList.toggle("show", on); ui.busyText.textContent = text; }
+
+function showHelp() {
+  closeSheet();
+  showModal("Consigli per un buon risultato",
+    "<b>PDF</b><ul>" +
+    "<li>I migliori sono i PDF creati da un programma di notazione (MuseScore, Sibelius, Finale…).</li>" +
+    "<li>Le scansioni vanno bene se sono nitide e dritte.</li>" +
+    "<li>La prima volta l'app scarica i programmi di lettura (circa 160 MB): meglio farlo con il Wi-Fi. Poi restano sul telefono.</li></ul>" +
+    "<b>Foto</b><ul>" +
+    "<li>Una pagina per foto, inquadrata tutta, con buona luce e senza ombre.</li>" +
+    "<li>Più pagine: scegli più foto insieme, nell'ordine giusto.</li></ul>" +
+    "<b>MusicXML</b> (.mxl, .musicxml, .xml)<ul>" +
+    "<li>È il formato più preciso: si apre subito, senza lettura. Su <b>musescore.com</b>, con un account gratuito, si possono scaricare in MusicXML gli spartiti di pubblico dominio.</li></ul>" +
+    "La lettura automatica può sbagliare qualche nota: confronta sempre con lo spartito originale.");
+}
+function showInfo() {
+  closeSheet();
+  showModal("Informazioni",
+    "<div class='credits'><b>PianoScroll</b> è gratuito.<br><br>" +
+    "Uses homr (<a href='https://github.com/liebharc/homr' target='_blank' rel='noopener'>https://github.com/liebharc/homr</a>), licensed under AGPL-3.0. " +
+    "Modelli di riconoscimento di homr, licenza CC BY-SA 4.0.<br>" +
+    "Lettura nel browser con homrly (<a href='https://github.com/goodgriefgnome/homrly' target='_blank' rel='noopener'>github.com/goodgriefgnome/homrly</a>), AGPL-3.0. " +
+    "Il codice del riconoscimento usato qui è nella cartella <i>omr</i> del progetto, sotto la stessa licenza.<br>" +
+    "Disegno dello spartito: OpenSheetMusicDisplay (BSD-3). Lettura dei PDF: pdf.js di Mozilla (Apache-2.0). " +
+    "Suono del pianoforte: campioni Salamander Grand Piano (CC BY 3.0, Alexander Holm).</div>");
+}
+ui.helpBtn.onclick = ui.helpBtn2.onclick = showHelp;
+ui.infoBtn.onclick = ui.infoBtn2.onclick = showInfo;
+
+// =====================================================================
+// AUDIO: pianoforte campionato (con riserva sintetizzata)
+// =====================================================================
+const Sound = {
+  ctx: null, master: null, buffers: new Map(), mode: null, loading: null,
+  SAMPLE_URL: "https://tonejs.github.io/audio/salamander/",
+
+  ensure() {
+    if (!this.ctx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new C();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.volumeValue();
+      this.master.connect(this.ctx.destination);
+    }
+    if (this.ctx.state !== "running") this.ctx.resume();
+    return this.ctx;
+  },
+  volumeValue() { const v = ui.volume.value / 100; return v * v * 1.6; },
+  setVolume() { if (this.master) this.master.gain.value = this.volumeValue(); },
+
+  sampleList() {
+    const list = [{ midi: 21, file: "A0" }];
+    const names = [["C", 0], ["Ds", 3], ["Fs", 6], ["A", 9]];
+    for (let oct = 1; oct <= 7; oct++)
+      for (const [n, off] of names) list.push({ midi: 12 * (oct + 1) + off, file: n + oct });
+    list.push({ midi: 108, file: "C8" });
+    return list;
+  },
+
+  load() {
+    if (this.loading) return this.loading;
+    this.ensure();
+    const list = this.sampleList();
+    const fetchOne = async (s) => {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 15000);
+      try {
+        const r = await fetch(this.SAMPLE_URL + s.file + ".mp3", { signal: ctrl.signal });
+        if (!r.ok) throw new Error(r.status);
+        const data = await r.arrayBuffer();
+        const buf = await new Promise((res, rej) => this.ctx.decodeAudioData(data, res, rej));
+        this.buffers.set(s.midi, buf);
+      } catch (e) { /* campione mancante: si usa il più vicino */ }
+      finally { clearTimeout(t); }
+    };
+    this.loading = Promise.all(list.map(fetchOne)).then(() => {
+      this.mode = this.buffers.size >= list.length * 0.6 ? "piano" : "synth";
+      if (this.mode === "synth")
+        toast("Suono del pianoforte non disponibile (connessione?): uso un suono semplice.", 5000);
+      return this.mode;
+    });
+    return this.loading;
+  },
+
+  nearest(midi) {
+    let best = null, bestD = 1e9;
+    for (const m of this.buffers.keys()) { const d = Math.abs(m - midi); if (d < bestD) { bestD = d; best = m; } }
+    return best;
+  },
+
+  note(midi, when, dur, vel = 0.7) {
+    const ctx = this.ctx, g = ctx.createGain();
+    g.connect(this.master);
+    const release = 0.35, end = when + Math.max(0.08, dur);
+    let src;
+    if (this.mode === "piano") {
+      const sm = this.nearest(midi);
+      src = ctx.createBufferSource();
+      src.buffer = this.buffers.get(sm);
+      src.playbackRate.value = Math.pow(2, (midi - sm) / 12);
+      src.connect(g);
+      g.gain.setValueAtTime(vel, when);
+      g.gain.setValueAtTime(vel, end);
+      g.gain.exponentialRampToValueAtTime(0.0008, end + release);
+    } else {
+      src = ctx.createOscillator();
+      src.type = "triangle";
+      src.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+      src.connect(g);
+      const peak = vel * 0.35;
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.exponentialRampToValueAtTime(peak, when + 0.01);
+      g.gain.exponentialRampToValueAtTime(peak * 0.35, Math.min(end, when + 0.6));
+      g.gain.setValueAtTime(peak * 0.35, end);
+      g.gain.exponentialRampToValueAtTime(0.0008, end + release);
+    }
+    src.start(when); src.stop(end + release + 0.05);
+    const v = { src, g }; S.voices.add(v); src.onended = () => S.voices.delete(v);
+  },
+
+  click(when, accent) {
+    const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "square"; o.frequency.value = accent ? 1500 : 1000;
+    g.gain.setValueAtTime(accent ? 0.22 : 0.13, when);
+    g.gain.exponentialRampToValueAtTime(0.0008, when + 0.05);
+    o.connect(g).connect(this.master);
+    o.start(when); o.stop(when + 0.07);
+    const v = { src: o, g }; S.voices.add(v); o.onended = () => S.voices.delete(v);
+  },
+
+  silenceAll() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const v of S.voices) {
+      try {
+        v.g.gain.cancelScheduledValues(t);
+        v.g.gain.setValueAtTime(v.g.gain.value, t);
+        v.g.gain.linearRampToValueAtTime(0, t + 0.04);
+        v.src.stop(t + 0.06);
+      } catch (e) { /* già ferma */ }
+    }
+    S.voices.clear();
+  },
+};
+
+// =====================================================================
+// SPARTITO
+// =====================================================================
+function defaultZoom() {
+  const w = window.innerWidth;
+  return w < 500 ? 0.6 : w < 900 ? 0.8 : 1;
+}
+
+function createOsmd() {
+  if (typeof opensheetmusicdisplay === "undefined") {
+    showModal("Connessione necessaria",
+      "Non riesco a caricare il visualizzatore di spartiti. Controlla la connessione internet e riapri la pagina.");
+    return null;
+  }
+  return new opensheetmusicdisplay.OpenSheetMusicDisplay("score", {
+    autoResize: false, backend: "svg", drawTitle: true, drawSubtitle: true,
+    drawComposer: true, drawPartNames: false, drawCredits: false, followCursor: true,
+    cursorsOptions: [{ type: 0, color: "#c2410c", alpha: 0.35, follow: true }],
+  });
+}
+
+// Tabella dei tempi: per ogni posizione del cursore, quando suonare e quali note.
+// "base" = secondi dall'inizio alla velocità 100%.
+function buildTimeline() {
+  const osmd = S.osmd, sheet = osmd.Sheet;
+  S.baseBpm = Math.round(sheet.DefaultStartTempoInBpm || 120);
+  const staves = sheet.Staves || [];
+  const cursor = osmd.cursor;
+  cursor.reset();
+  const it = cursor.iterator;
+  const steps = [];
+  let prevTs = null, prevBase = 0, prevBpm = S.baseBpm, prevMinDur = 0.25, prevMeasure = null, guard = 0;
+
+  while (!it.EndReached && guard++ < 200000) {
+    const tsObj = it.CurrentEnrolledTimestamp || it.CurrentSourceTimestamp;
+    const ts = tsObj ? tsObj.RealValue : null;
+    const m = it.CurrentMeasure;
+    const bpm = (m && m.TempoInBPM > 0) ? m.TempoInBPM : (prevBpm || S.baseBpm);
+    let base = 0;
+    if (steps.length) {
+      let dw = (ts !== null && prevTs !== null) ? ts - prevTs : prevMinDur;
+      if (!(dw > 0)) dw = prevMinDur;
+      base = prevBase + dw * 240 / prevBpm;     // 1 intero = 4 quarti
+    }
+    const notes = [];
+    let minDur = Infinity;
+    for (const ve of (it.CurrentVoiceEntries || [])) {
+      if (ve.IsGrace) continue;
+      for (const n of (ve.Notes || [])) {
+        const len = n.Length ? n.Length.RealValue : 0;
+        if (len > 0 && len < minDur) minDur = len;
+        if (typeof n.isRest === "function" && n.isRest()) continue;
+        const tie = n.NoteTie;
+        if (tie && tie.StartNote && tie.StartNote !== n) continue;   // nota legata già suonata
+        const durW = (tie && tie.Duration) ? tie.Duration.RealValue : len;
+        let midi = null;
+        if (n.Pitch && n.Pitch.Frequency > 0) midi = Math.round(69 + 12 * Math.log2(n.Pitch.Frequency / 440));
+        else if (typeof n.halfTone === "number") midi = n.halfTone + 12;
+        if (midi === null || midi < 21 || midi > 108) continue;
+        const st = n.ParentStaffEntry && n.ParentStaffEntry.ParentStaff;
+        notes.push({ midi, dur: durW * 240 / bpm, staff: st ? staves.indexOf(st) : -1 });
+      }
+    }
+    steps.push({ base, ts, bpm, notes, measure: m ? m.MeasureNumber : null,
+                 newMeasure: m !== prevMeasure, measureObj: m });
+    prevTs = ts; prevBase = base; prevBpm = bpm; prevMeasure = m;
+    if (minDur !== Infinity) prevMinDur = minDur;
+    cursor.next();
+  }
+  cursor.reset();
+
+  let endBase = steps.length ? prevBase + prevMinDur * 240 / prevBpm : 0;
+  for (const s of steps) for (const n of s.notes) endBase = Math.max(endBase, s.base + n.dur);
+  S.steps = steps; S.endBase = endBase; S.idx = 0;
+  S.clicks = buildClicks(steps);
+  ui.handsSetting.style.display = staves.length >= 2 ? "" : "none";
+}
+
+function buildClicks(steps) {
+  const clicks = [];
+  let measureStart = null;
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i], next = steps[i + 1];
+    if (s.ts === null) return [];
+    if (s.newMeasure) measureStart = s.ts;
+    const endTs = next ? next.ts : s.ts + (S.endBase - s.base) * s.bpm / 240;
+    if (!(endTs > s.ts)) continue;
+    let beat = 0.25;
+    try {
+      const sig = s.measureObj && s.measureObj.ActiveTimeSignature;
+      if (sig && sig.Denominator > 0) beat = 1 / sig.Denominator;
+    } catch (e) { /* quarto */ }
+    let q = measureStart + Math.ceil((s.ts - measureStart) / beat - 1e-9) * beat;
+    for (; q < endTs - 1e-9; q += beat)
+      clicks.push({ base: s.base + (q - s.ts) * 240 / s.bpm, accent: Math.abs(q - measureStart) < 1e-9 });
+  }
+  return clicks;
+}
+
+function updatePosition() {
+  if (!S.steps.length) { ui.position.textContent = ""; return; }
+  const s = S.steps[Math.min(S.idx, S.steps.length - 1)], last = S.steps[S.steps.length - 1];
+  ui.position.textContent = (s.measure != null && last.measure != null) ? `Battuta ${s.measure}/${last.measure}` : "";
+}
+function updateSpeedLabel() {
+  const pct = Math.round(S.speed * 100);
+  ui.speedOut.textContent = S.loaded ? `${Math.round(S.baseBpm * S.speed)} BPM` : `${pct}%`;
+}
+function restoreCursor() {
+  const c = S.osmd.cursor;
+  c.reset();
+  for (let i = 0; i < S.idx; i++) c.next();
+  c.show();
+}
+function rerender() {
+  S.osmd.Zoom = S.zoom;
+  S.osmd.render();
+  S.renderedWidth = window.innerWidth;
+  restoreCursor();
+  ui.zoomLabel.textContent = Math.round(S.zoom * 100) + "%";
+}
+
+// =====================================================================
+// APERTURA FILE
+// =====================================================================
+const openPicker = () => { closeSheet(); ui.fileInput.click(); };
+ui.openBtn.onclick = ui.openBtn2.onclick = ui.openBtn3.onclick = openPicker;
+ui.cameraBtn.onclick = () => ui.cameraInput.click();
+ui.fileInput.onchange = ui.cameraInput.onchange = (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  if (files.length) openFiles(files);
+};
+
+function bytesToBinaryString(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return bin;
+}
+
+const isPdf = (f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf";
+const isImage = (f) => (f.type || "").startsWith("image/") || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name);
+
+async function openFiles(files) {
+  stop();
+  const pdfs = files.filter(isPdf), images = files.filter(isImage);
+  if (pdfs.length > 1 || (pdfs.length && images.length))
+    return showModal("Un file alla volta", "Apri un solo PDF per volta, oppure una o più foto dello stesso brano.");
+  if (pdfs.length) return convertScore({ kind: "pdf", file: pdfs[0] });
+  if (images.length) {
+    if (images.length !== files.length)
+      return showModal("Un tipo di file alla volta", "Scegli solo foto, oppure un solo file PDF o MusicXML.");
+    images.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    return convertScore({ kind: "images", files: images });
+  }
+  if (files.length > 1) return showModal("Un file alla volta", "Apri un solo file MusicXML per volta.");
+  return openFile(files[0]);
+}
+
+async function openFile(file) {
+  const name = file.name.toLowerCase();
+  let content;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) content = bytesToBinaryString(bytes);   // .mxl (zip)
+  else content = new TextDecoder("utf-8").decode(bytes);
+  if (!/\.(mxl|musicxml|xml)$/.test(name) && !(bytes[0] === 0x50 && bytes[1] === 0x4b) && !content.includes("<score-")) {
+    return showModal("Formato non riconosciuto",
+      "Questo file non sembra uno spartito. Puoi aprire un <b>PDF</b>, una <b>foto</b> (JPG, PNG) o un file MusicXML (<b>.mxl</b>, <b>.musicxml</b>, <b>.xml</b>).");
+  }
+  S.converted = null;
+  loadScore(content, file.name, true);
+}
+
+async function loadScore(content, fileName, remember) {
+  if (!S.osmd) S.osmd = createOsmd();
+  if (!S.osmd) return;
+  busy(true, "Preparo lo spartito…");
+  await new Promise(r => setTimeout(r, 30));   // lascia comparire il messaggio
+  ui.welcome.style.display = "none";
+  ui.score.style.display = "block";
+  try {
+    await S.osmd.load(content);
+    S.osmd.Zoom = S.zoom;
+    S.osmd.render();
+    S.renderedWidth = window.innerWidth;
+    buildTimeline();
+    if (!S.steps.length) throw new Error("lo spartito non contiene note");
+    S.osmd.cursor.show();
+    S.loaded = true;
+    const title = (S.osmd.Sheet.TitleString || "").trim() || fileName.replace(/\.[^.]+$/, "");
+    ui.title.textContent = title;
+    ui.player.classList.add("show");
+    ui.openBtn.style.display = "";
+    ui.zoomLabel.textContent = Math.round(S.zoom * 100) + "%";
+    ui.saveXmlBtn.style.display = S.converted ? "block" : "none";
+    updatePosition(); updateSpeedLabel();
+    window.scrollTo(0, 0);
+    if (remember) {
+      if (!Store.set("last", { title, content })) Store.del("last");
+    }
+    Sound.load();   // scarica subito i suoni del pianoforte
+  } catch (err) {
+    console.error(err);
+    S.loaded = false;
+    ui.score.style.display = "none";
+    ui.player.classList.remove("show");
+    ui.welcome.style.display = "";
+    showModal("Spartito non leggibile",
+      "Non riesco a leggere questo file (" + esc(err.message || String(err)) + ").<br><br>" +
+      "Prova a scaricare di nuovo il brano, oppure un'altra versione in formato MusicXML.");
+  } finally {
+    busy(false);
+  }
+}
+
+// =====================================================================
+// LETTURA DI PDF E FOTO (riconoscimento ottico della musica, sul telefono)
+// =====================================================================
+const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/pdf.min.mjs";
+const PDFJS_WORKER = "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/pdf.worker.min.mjs";
+const MAX_SIDE = 3500;          // lato massimo dell'immagine passata al riconoscimento (pixel)
+const MAX_PAGES = 30;
+
+class Cancelled extends Error {}
+
+const Omr = {
+  worker: null, pending: null,
+  get() {
+    if (!this.worker) {
+      this.worker = new Worker("omr/omr-worker.js", { type: "module" });
+      this.worker.onerror = (e) => { if (this.pending) this.pending.reject(new Error(e.message || "errore del lettore")); };
+    }
+    return this.worker;
+  },
+  cancel() {
+    if (this.worker) { this.worker.terminate(); this.worker = null; }
+    if (this.pending) { this.pending.reject(new Cancelled()); this.pending = null; }
+  },
+  read(imageData, page, onMessage) {
+    return new Promise((resolve, reject) => {
+      const w = this.get();
+      this.pending = { resolve, reject };
+      w.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === "result") { this.pending = null; resolve(m); }
+        else if (m.type === "error") { this.pending = null; reject(new Error(m.message)); }
+        else onMessage(m);
+      };
+      w.postMessage({ image: { width: imageData.width, height: imageData.height, data: imageData.data },
+                      base: new URL("omr/", location.href).href, page }, [imageData.data.buffer]);
+    });
+  },
+};
+
+function canvasFor(w, h) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+  return [c, ctx];
+}
+
+// Restituisce { count, page(i) -> ImageData } per un PDF o per un gruppo di foto
+async function openSource(src) {
+  if (src.kind === "pdf") {
+    const pdfjs = await import(PDFJS);
+    pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+    let doc;
+    try {
+      doc = await pdfjs.getDocument({ data: new Uint8Array(await src.file.arrayBuffer()) }).promise;
+    } catch (e) {
+      if (e && e.name === "PasswordException") throw new Error("PASSWORD");
+      throw new Error("PDF_BROKEN");
+    }
+    return {
+      count: doc.numPages,
+      async page(i) {
+        const pg = await doc.getPage(i);
+        const v1 = pg.getViewport({ scale: 1 });
+        const scale = Math.min(300 / 72, MAX_SIDE / Math.max(v1.width, v1.height));
+        const vp = pg.getViewport({ scale });
+        const [c, ctx] = canvasFor(Math.round(vp.width), Math.round(vp.height));
+        await pg.render({ canvas: c, canvasContext: ctx, viewport: vp }).promise;
+        const data = ctx.getImageData(0, 0, c.width, c.height);
+        pg.cleanup();
+        return data;
+      },
+    };
+  }
+  return {
+    count: src.files.length,
+    async page(i) {
+      const bmp = await createImageBitmap(src.files[i - 1], { imageOrientation: "from-image" });
+      const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+      const [c, ctx] = canvasFor(Math.round(bmp.width * k), Math.round(bmp.height * k));
+      ctx.drawImage(bmp, 0, 0, c.width, c.height);
+      bmp.close && bmp.close();
+      return ctx.getImageData(0, 0, c.width, c.height);
+    },
+  };
+}
+
+// Unisce le pagine lette in un unico MusicXML, battuta dopo battuta
+function mergePages(xmls) {
+  const parser = new DOMParser();
+  const docs = xmls.map(x => parser.parseFromString(x, "application/xml"));
+  const base = docs[0];
+  const baseParts = [...base.getElementsByTagName("part")];
+  for (const d of docs.slice(1)) {
+    [...d.getElementsByTagName("part")].forEach((part, i) => {
+      const target = baseParts[Math.min(i, baseParts.length - 1)];
+      for (const m of [...part.children].filter(n => n.tagName === "measure"))
+        target.appendChild(base.importNode(m, true));
+    });
+  }
+  for (const part of baseParts)
+    [...part.children].filter(n => n.tagName === "measure").forEach((m, i) => m.setAttribute("number", String(i + 1)));
+  return new XMLSerializer().serializeToString(base);
+}
+
+// homr non legge il titolo: uso il nome del file
+function setTitle(xml, title) {
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  const root = doc.documentElement;
+  for (const t of [...doc.getElementsByTagName("work-title"), ...doc.getElementsByTagName("movement-title")]) t.textContent = title;
+  if (!doc.getElementsByTagName("work-title").length && !doc.getElementsByTagName("movement-title").length) {
+    const mt = doc.createElement("movement-title"); mt.textContent = title;
+    root.insertBefore(mt, root.firstElementChild);
+  }
+  for (const c of [...doc.getElementsByTagName("credit")]) c.remove();
+  return new XMLSerializer().serializeToString(doc);
+}
+
+// Controllo di qualità: note trovate e battute la cui durata non torna col tempo in chiave
+function assessXml(xml) {
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  const notes = [...doc.getElementsByTagName("note")].filter(n => !n.getElementsByTagName("rest").length).length;
+  let checked = 0, wrong = 0, measures = 0;
+  for (const part of doc.getElementsByTagName("part")) {
+    let div = 1, beats = null, beatType = null;
+    const ms = [...part.children].filter(n => n.tagName === "measure");
+    measures = Math.max(measures, ms.length);
+    ms.forEach((m, i) => {
+      const attr = m.getElementsByTagName("attributes")[0];
+      if (attr) {
+        const d = attr.getElementsByTagName("divisions")[0]; if (d) div = parseFloat(d.textContent) || div;
+        const t = attr.getElementsByTagName("time")[0];
+        if (t && t.getElementsByTagName("beats")[0]) {
+          beats = t.getElementsByTagName("beats")[0].textContent;
+          beatType = t.getElementsByTagName("beat-type")[0]?.textContent;
+        }
+      }
+      if (!beats || !beatType || i === 0 || i === ms.length - 1) return;
+      const expected = beats.split("+").reduce((a, b) => a + parseFloat(b), 0) * (4 / parseFloat(beatType)) * div;
+      let pos = 0, max = 0;
+      for (const el of m.children) {
+        const dur = parseFloat(el.getElementsByTagName("duration")[0]?.textContent || "0");
+        if (el.tagName === "note") {
+          if (el.getElementsByTagName("chord").length || el.getElementsByTagName("grace").length) continue;
+          pos += dur;
+        } else if (el.tagName === "backup") pos -= dur;
+        else if (el.tagName === "forward") pos += dur;
+        max = Math.max(max, pos);
+      }
+      checked++;
+      if (Math.abs(max - expected) > 1e-6) wrong++;
+    });
+  }
+  return { notes, measures, checked, wrong, ratio: checked ? wrong / checked : 0 };
+}
+
+function convProgress(stage, detail, fraction) {
+  ui.convStage.textContent = stage;
+  if (detail !== undefined) ui.convDetail.textContent = detail;
+  if (fraction !== undefined) ui.convBar.style.width = Math.round(Math.max(0, Math.min(1, fraction)) * 100) + "%";
+}
+const fmtTime = (s) => s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")} s`;
+ui.convCancel.onclick = () => Omr.cancel();
+
+async function convertScore(src) {
+  const name = src.kind === "pdf" ? src.file.name : src.files[0].name;
+  const BETTER = "Prova con un PDF di migliore qualità (meglio se creato da un programma di notazione) o con una foto più nitida, dritta e ben illuminata.";
+  ui.convert.classList.add("show");
+  convProgress("Apro il file…", "", 0);
+  keepScreenOn(true);
+  const started = Date.now();
+  try {
+    const source = await openSource(src);
+    if (source.count > MAX_PAGES)
+      throw new Error(`TOO_MANY:${source.count}`);
+    const results = [], unreadable = [];
+    let pageTimes = [];
+    for (let i = 1; i <= source.count; i++) {
+      const pageStart = Date.now();
+      const pageLabel = source.count > 1 ? `Pagina ${i} di ${source.count}` : "Pagina";
+      const remaining = pageTimes.length
+        ? ` · circa ${fmtTime((pageTimes.reduce((a, b) => a + b, 0) / pageTimes.length) * (source.count - i + 1))} alla fine` : "";
+      convProgress(`${pageLabel}: preparo l'immagine…`, undefined, (i - 1) / source.count);
+      const image = await source.page(i);
+      try {
+        const r = await Omr.read(image, i, (m) => {
+          if (m.type === "download") {
+            const mb = (x) => Math.round(x / 1e6);
+            convProgress("Scarico i programmi di lettura (solo la prima volta)",
+              `${mb(m.loaded)} di ${mb(m.total)} MB. Poi restano sul telefono.`, m.loaded / m.total * 0.999 / source.count);
+          } else if (m.type === "stage") {
+            const stages = { loading: "avvio", preprocessing: "preparo l'immagine", segmentation: "cerco pentagrammi e note",
+                             staffs: "individuo i righi", transcription: "leggo le note", writing: "scrivo lo spartito" };
+            let what = stages[m.stage] || m.stage;
+            let f = (i - 1) / source.count + 0.3 / source.count;
+            if (m.stage === "transcription" && m.staffs) {
+              what = `leggo le note: rigo ${(m.staff ?? 0) + 1} di ${m.staffs}`;
+              f = (i - 1) / source.count + (0.35 + 0.6 * ((m.staff ?? 0) + 1) / m.staffs) / source.count;
+            }
+            convProgress(`${pageLabel}: ${what}`, `Tempo trascorso ${fmtTime((Date.now() - started) / 1000)}${remaining}`, f);
+          }
+        });
+        const a = assessXml(r.musicXml);
+        if (a.notes > 0) results.push(r.musicXml); else unreadable.push(i);
+      } catch (e) {
+        if (e instanceof Cancelled) throw e;
+        console.warn("Pagina", i, e);
+        unreadable.push(i);
+      }
+      pageTimes.push((Date.now() - pageStart) / 1000);
+    }
+    convProgress("Controllo il risultato…", "", 1);
+    if (!results.length)
+      throw new Error("NO_MUSIC");
+    let xml = mergePages(results);
+    xml = setTitle(xml, name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "));
+    const q = assessXml(xml);
+    if (q.notes < 10 || q.measures < 2) throw new Error("NO_MUSIC");
+    if (q.checked >= 4 && q.ratio > 0.25) throw new Error(`DIRTY:${Math.round(q.ratio * 100)}`);
+    ui.convert.classList.remove("show");
+    S.converted = { xml, name: name.replace(/\.[^.]+$/, "") };
+    await loadScore(xml, name, true);
+    const notes = [];
+    if (unreadable.length && source.count > 1)
+      notes.push(`Non ho trovato musica ${unreadable.length === 1 ? "nella pagina" : "nelle pagine"} ${unreadable.join(", ")} (copertina o testo?).`);
+    if (q.checked >= 4 && q.ratio > 0.08)
+      notes.push(`Circa ${Math.round(q.ratio * 100)}% delle battute potrebbe contenere errori: confronta con l'originale.`);
+    if (notes.length) showModal("Spartito letto, con qualche avviso", esc(notes.join(" ")));
+    else toast(`Spartito letto in ${fmtTime((Date.now() - started) / 1000)}`, 4000);
+  } catch (e) {
+    ui.convert.classList.remove("show");
+    if (e instanceof Cancelled) { toast("Lettura annullata"); return; }
+    console.error(e);
+    const msg = String(e && e.message || e);
+    if (msg === "PASSWORD") showModal("PDF protetto", "Il PDF è protetto da password. Usa uno spartito non protetto.");
+    else if (msg === "PDF_BROKEN") showModal("PDF non leggibile", "Il file è danneggiato o non è un PDF valido. " + BETTER);
+    else if (msg.startsWith("TOO_MANY:")) showModal("Spartito troppo lungo", `Il PDF ha ${msg.split(":")[1]} pagine: il limite è ${MAX_PAGES}. Dividilo in parti più piccole.`);
+    else if (msg === "NO_MUSIC") showModal("Non riesco a leggere lo spartito", "Non ho trovato abbastanza note da suonare. " + BETTER);
+    else if (msg.startsWith("DIRTY:")) showModal("Lettura poco affidabile", `Circa ${msg.split(":")[1]}% delle battute risulta sbagliato: il tempo non sarebbe corretto. ` + BETTER);
+    else if (/fetch|network|Download|HTTP/i.test(msg)) showModal("Connessione necessaria", "Per la prima lettura serve internet: l'app deve scaricare i programmi di lettura (circa 160 MB). Riprova con il Wi-Fi.");
+    else showModal("Lettura non riuscita", "Qualcosa è andato storto (" + esc(msg) + "). " + BETTER);
+  } finally {
+    keepScreenOn(false);
+  }
+}
+
+ui.saveXmlBtn.onclick = () => {
+  if (!S.converted) return;
+  const blob = new Blob([S.converted.xml], { type: "application/vnd.recordare.musicxml+xml" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = (S.converted.name || "spartito") + ".musicxml";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  closeSheet();
+};
+
+// Più processori per la lettura: serve l'"isolamento" della pagina, che GitHub Pages
+// non offre; lo aggiunge il service worker coi-sw.js (la pagina si ricarica una volta).
+(async function enableIsolation() {
+  if (window.crossOriginIsolated || !("serviceWorker" in navigator) || !window.isSecureContext) return;
+  try {
+    const reg = await navigator.serviceWorker.register("coi-sw.js");
+    if (navigator.serviceWorker.controller) return;
+    let tried = false;
+    try { tried = sessionStorage.getItem("ps-isolation") === "1"; sessionStorage.setItem("ps-isolation", "1"); }
+    catch (e) { return; }
+    if (tried) return;
+    const w = reg.installing || reg.waiting || reg.active;
+    if (w && w.state === "activated") location.reload();
+    else if (w) w.addEventListener("statechange", () => w.state === "activated" && location.reload());
+  } catch (e) { /* si legge comunque, più lentamente */ }
+})();
+
+// Ultimo spartito aperto
+const last = Store.get("last", null);
+if (last && last.content) {
+  ui.resumeBtn.style.display = "block";
+  ui.resumeBtn.textContent = "Riprendi: " + last.title;
+  ui.resumeBtn.onclick = () => { S.converted = null; loadScore(last.content, last.title, false); };
+}
+
+// =====================================================================
+// BRANO DI ESEMPIO: Inno alla gioia (Beethoven, pubblico dominio)
+// =====================================================================
+function demoXml() {
+  // [nota, ottava, durata (2 = semiminima), tipo, puntato]
+  const q = (s, o) => [s, o, 2, "quarter"], h = (s, o) => [s, o, 4, "half"];
+  const dq = (s, o) => [s, o, 3, "quarter", true], e = (s, o) => [s, o, 1, "eighth"];
+  const w = (s, o) => [s, o, 8, "whole"];
+  const rh = [
+    [q("E",4), q("E",4), q("F",4), q("G",4)], [q("G",4), q("F",4), q("E",4), q("D",4)],
+    [q("C",4), q("C",4), q("D",4), q("E",4)], [dq("E",4), e("D",4), h("D",4)],
+    [q("E",4), q("E",4), q("F",4), q("G",4)], [q("G",4), q("F",4), q("E",4), q("D",4)],
+    [q("C",4), q("C",4), q("D",4), q("E",4)], [dq("D",4), e("C",4), h("C",4)],
+  ];
+  const lh = [[w("C",3)], [w("G",2)], [w("C",3)], [w("G",2)], [w("C",3)], [w("G",2)], [w("C",3)], [h("G",2), h("C",3)]];
+  const note = (n, staff, voice) =>
+    `<note><pitch><step>${n[0]}</step><octave>${n[1]}</octave></pitch><duration>${n[2]}</duration>` +
+    `<voice>${voice}</voice><type>${n[3]}</type>${n[4] ? "<dot/>" : ""}<staff>${staff}</staff></note>`;
+  let measures = "";
+  for (let i = 0; i < 8; i++) {
+    let attr = "";
+    if (i === 0) attr =
+      "<attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>" +
+      "<staves>2</staves><clef number='1'><sign>G</sign><line>2</line></clef><clef number='2'><sign>F</sign><line>4</line></clef></attributes>" +
+      "<direction placement='above'><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>100</per-minute></metronome></direction-type><sound tempo='100'/></direction>";
+    measures += `<measure number="${i + 1}">${attr}${rh[i].map(n => note(n, 1, 1)).join("")}` +
+                `<backup><duration>8</duration></backup>${lh[i].map(n => note(n, 2, 5)).join("")}</measure>`;
+  }
+  return `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1">` +
+    `<work><work-title>Inno alla gioia</work-title></work><identification><creator type="composer">L. van Beethoven</creator></identification>` +
+    `<part-list><score-part id="P1"><part-name>Pianoforte</part-name></score-part></part-list>` +
+    `<part id="P1">${measures}</part></score-partwise>`;
+}
+ui.demoBtn.onclick = () => { S.converted = null; loadScore(demoXml(), "Inno alla gioia", false); };
+
+// =====================================================================
+// RIPRODUZIONE
+// =====================================================================
+function nowBase() { return S.anchorBase + (Sound.ctx.currentTime - S.anchorCtx) * S.speed; }
+function baseToCtx(b) { return S.anchorCtx + (b - S.anchorBase) / S.speed; }
+
+async function keepScreenOn(on) {
+  try {
+    if (on && "wakeLock" in navigator && !S.wakeLock) S.wakeLock = await navigator.wakeLock.request("screen");
+    else if (!on && S.wakeLock) { await S.wakeLock.release(); S.wakeLock = null; }
+  } catch (e) { S.wakeLock = null; }
+}
+
+async function play() {
+  if (!S.loaded || S.playing) return;
+  if (S.idx >= S.steps.length - 1 && S.idx > 0) { S.idx = 0; restoreCursor(); }
+  Sound.ensure();                        // va chiamato subito dopo il tocco
+  if (!Sound.mode) {
+    busy(true, "Carico il suono del pianoforte…");
+    await Sound.load();
+    busy(false);
+  }
+  S.playing = true;
+  setPlayIcon();
+  keepScreenOn(true);
+  S.anchorCtx = Sound.ctx.currentTime + 0.12;
+  S.anchorBase = S.steps[S.idx].base;
+  S.schedIdx = S.idx;
+  S.clickIdx = S.clicks.findIndex(c => c.base >= S.anchorBase - 1e-6);
+  if (S.clickIdx < 0) S.clickIdx = S.clicks.length;
+  S.timer = setInterval(schedule, 25);
+  schedule();
+  S.raf = requestAnimationFrame(followLoop);
+}
+
+function schedule() {
+  if (!S.playing) return;
+  const horizon = nowBase() + 0.25 * S.speed;
+  while (S.schedIdx < S.steps.length && S.steps[S.schedIdx].base < horizon) {
+    const st = S.steps[S.schedIdx];
+    const when = Math.max(Sound.ctx.currentTime, baseToCtx(st.base));
+    for (const n of st.notes) {
+      if (S.hands !== "all" && n.staff >= 0 && String(n.staff) !== S.hands) continue;
+      Sound.note(n.midi, when, n.dur / S.speed * 0.97);
+    }
+    S.schedIdx++;
+  }
+  while (S.clickIdx < S.clicks.length && S.clicks[S.clickIdx].base < horizon) {
+    const c = S.clicks[S.clickIdx];
+    if (S.metronome) Sound.click(Math.max(Sound.ctx.currentTime, baseToCtx(c.base)), c.accent);
+    S.clickIdx++;
+  }
+  if (nowBase() >= S.endBase + 0.3) finished();
+}
+
+function followLoop() {
+  if (!S.playing) return;
+  const b = nowBase();
+  let moved = false;
+  while (S.idx + 1 < S.steps.length && S.steps[S.idx + 1].base <= b + 0.005) {
+    S.osmd.cursor.next(); S.idx++; moved = true;
+  }
+  if (moved) updatePosition();
+  S.raf = requestAnimationFrame(followLoop);
+}
+
+function pause() {
+  if (!S.playing) return;
+  S.playing = false;
+  clearInterval(S.timer); cancelAnimationFrame(S.raf);
+  Sound.silenceAll();
+  setPlayIcon();
+  keepScreenOn(false);
+}
+
+function stop() {
+  pause();
+  if (!S.loaded) return;
+  S.idx = 0;
+  S.osmd.cursor.reset();
+  updatePosition();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function finished() { pause(); S.idx = S.steps.length - 1; toast("Fine del brano"); }
+
+function setPlayIcon() {
+  ui.playBtn.innerHTML = S.playing ? "&#10074;&#10074;" : "&#9654;";
+  ui.playBtn.setAttribute("aria-label", S.playing ? "Pausa" : "Suona");
+}
+
+ui.playBtn.onclick = () => (S.playing ? pause() : play());
+ui.stopBtn.onclick = stop;
+document.addEventListener("keydown", (e) => {   // tastiera (tablet con tastiera)
+  if (e.target.tagName === "INPUT") return;
+  if (e.code === "Space" && S.loaded) { e.preventDefault(); S.playing ? pause() : play(); }
+});
+// Se l'app va in secondo piano, metto in pausa
+document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+
+// =====================================================================
+// IMPOSTAZIONI
+// =====================================================================
+function openSheet() { ui.backdrop.classList.add("show"); ui.sheet.classList.add("show"); }
+function closeSheet() { ui.backdrop.classList.remove("show"); ui.sheet.classList.remove("show"); }
+ui.settingsBtn.onclick = openSheet;
+ui.backdrop.onclick = closeSheet;
+
+ui.speed.oninput = () => {
+  const s = ui.speed.value / 100;
+  if (S.playing) { S.anchorBase = nowBase(); S.anchorCtx = Sound.ctx.currentTime; }
+  S.speed = s; updateSpeedLabel(); Store.set("speed", ui.speed.value);
+};
+ui.volume.oninput = () => { Sound.setVolume(); Store.set("volume", ui.volume.value); };
+ui.metro.onchange = () => { S.metronome = ui.metro.checked; Store.set("metro", S.metronome); };
+function setHands(v) {
+  S.hands = v;
+  for (const b of ui.hands.querySelectorAll("button")) b.classList.toggle("on", b.dataset.v === v);
+}
+ui.hands.onclick = (e) => { const b = e.target.closest("button"); if (b) setHands(b.dataset.v); };
+
+function setZoom(z) {
+  S.zoom = Math.min(1.6, Math.max(0.4, Math.round(z * 10) / 10));
+  Store.set("zoom", S.zoom);
+  if (!S.loaded) return;
+  const was = S.playing; pause();
+  rerender();
+  if (was) play();
+}
+ui.zoomIn.onclick = () => setZoom(S.zoom + 0.1);
+ui.zoomOut.onclick = () => setZoom(S.zoom - 0.1);
+
+// Rotazione / ridimensionamento: ridisegna lo spartito mantenendo la posizione
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (!S.loaded || Math.abs(window.innerWidth - S.renderedWidth) < 40) return;
+    const was = S.playing; pause(); rerender(); if (was) play();
+  }, 350);
+});
+
+// Valori salvati
+ui.speed.value = Store.get("speed", 100); S.speed = ui.speed.value / 100;
+ui.volume.value = Store.get("volume", 70);
+S.metronome = ui.metro.checked = !!Store.get("metro", false);
+S.zoom = Store.get("zoom", defaultZoom());
+updateSpeedLabel();
+</script>
+</body>
+</html>
