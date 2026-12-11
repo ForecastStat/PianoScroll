@@ -243,7 +243,8 @@ jobs:
         run: |
           mkdir -p _site
           (cd homrly && node scripts/build-ps.mjs "$GITHUB_WORKSPACE/_site/omr")
-          cp pianoscroll/index.html pianoscroll/coi-sw.js pianoscroll/LICENSE pianoscroll/README.md _site/
+          cp pianoscroll/index.html pianoscroll/coi-sw.js pianoscroll/LICENSE pianoscroll/README.md pianoscroll/manifest.webmanifest _site/
+          cp -r pianoscroll/icons _site/
           mkdir -p _site/omr/sorgente
           cp sorgente/* _site/omr/sorgente/
           touch _site/.nojekyll
