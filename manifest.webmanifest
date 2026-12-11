@@ -1,0 +1,17 @@
+{
+  "name": "PianoScroll",
+  "short_name": "PianoScroll",
+  "description": "Segui lo spartito mentre suoni il pianoforte: apri un PDF, una foto o un file MusicXML. Gratuito, senza pubblicità.",
+  "lang": "it",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f3ec",
+  "theme_color": "#f6f3ec",
+  "categories": ["education", "music"],
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
