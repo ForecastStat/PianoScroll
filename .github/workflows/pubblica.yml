@@ -1,0 +1,267 @@
+# Pubblica PianoScroll su GitHub Pages.
+# Ad ogni modifica del repository (o a mano da "Actions" -> "Pubblica PianoScroll" -> "Run workflow"):
+#  1. scarica homrly (lettura degli spartiti nel browser) nella versione provata,
+#  2. aggiunge il codice di PianoScroll (scritto qui sotto, licenza AGPL-3.0),
+#  3. scarica i modelli di homr e ne controlla l'impronta SHA-256,
+#  4. compila il lettore e pubblica il sito.
+name: Pubblica PianoScroll
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  HOMRLY_COMMIT: 8e05e80de4e4e1169d3b4fb9802d3be28df41d89
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prendi i file di PianoScroll
+        uses: actions/checkout@v4
+        with:
+          path: pianoscroll
+
+      - name: Prepara Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Scarica homrly (versione provata)
+        run: |
+          git init homrly
+          cd homrly
+          git remote add origin https://github.com/goodgriefgnome/homrly
+          git fetch --depth 1 origin "$HOMRLY_COMMIT"
+          git checkout --quiet FETCH_HEAD
+
+      - name: Aggiungi il codice di PianoScroll
+        run: |
+          mkdir -p sorgente
+          cat > sorgente/ps-worker.ts <<'FINE_FILE'
+          // PianoScroll: legge una pagina di spartito (immagine RGBA) e restituisce il MusicXML.
+          // Basato sul worker di homrly (AGPL-3.0), che porta homr nel browser.
+          import * as ort from 'onnxruntime-web'
+          import type { RgbaPixels } from '../src/image.js'
+          import { recognize, type Stage } from '../src/recognize.js'
+
+          export type PsRequest = { image: RgbaPixels; base: string; page: number }
+          export type PsMessage =
+            | { type: 'stage'; page: number; stage: Stage; staff?: number; staffs?: number }
+            | { type: 'download'; loaded: number; total: number }
+            | { type: 'result'; page: number; musicXml: string; staffs: number; seconds: number }
+            | { type: 'error'; page: number; message: string }
+
+          type Manifest = Record<string, { size: number; parts: string[] }>
+          const post = (m: PsMessage) => self.postMessage(m)
+          const CACHE = 'pianoscroll-models-617'
+
+          async function cacheOrNull(): Promise<Cache | null> {
+            try { return 'caches' in self ? await caches.open(CACHE) : null } catch { return null }
+          }
+
+          function modelLoader(base: string): (file: string) => Promise<Uint8Array> {
+            let manifest: Promise<Manifest> | undefined
+            let loaded = 0
+            return async (file) => {
+              manifest ??= fetch(new URL('models/manifest.json', base)).then((r) => {
+                if (!r.ok) throw new Error(`Elenco dei modelli mancante (HTTP ${r.status})`)
+                return r.json()
+              })
+              const entries = await manifest
+              const total = Object.values(entries).reduce((n, e) => n + e.size, 0)
+              const entry = entries[file]
+              if (!entry) throw new Error(`Modello mancante: ${file}`)
+              const bytes = new Uint8Array(entry.size)
+              let offset = 0
+              const cache = await cacheOrNull()
+              for (const part of entry.parts) {
+                const url = new URL(`models/${part}`, base).href
+                let response: Response | undefined
+                try { response = (await cache?.match(url)) ?? undefined } catch { response = undefined }
+                const fromCache = response !== undefined
+                if (!response) {
+                  response = await fetch(url)
+                  if (!response.ok) throw new Error(`Download dei modelli non riuscito (HTTP ${response.status})`)
+                }
+                const chunk = new Uint8Array(await response.arrayBuffer())
+                if (!fromCache) { try { await cache?.put(url, new Response(chunk)) } catch { /* senza cache */ } }
+                bytes.set(chunk, offset)
+                offset += chunk.length
+                loaded += chunk.length
+                post({ type: 'download', loaded, total })
+              }
+              return bytes
+            }
+          }
+
+          let models: ReturnType<typeof modelLoader> | undefined
+
+          self.onmessage = async (event: MessageEvent<PsRequest>) => {
+            const { image, base, page } = event.data
+            ort.env.wasm.wasmPaths = new URL('ort/', base).href
+            ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 4) : 1
+            models ??= modelLoader(base)
+            const started = performance.now()
+            try {
+              let staffs = 0
+              const result = await recognize(image, {
+                models,
+                onProgress: ({ stage, staff, staffs: n }) => {
+                  if (n) staffs = n
+                  post({ type: 'stage', page, stage, staff, staffs: n })
+                },
+              })
+              post({ type: 'result', page, musicXml: result.musicXml, staffs, seconds: (performance.now() - started) / 1000 })
+            } catch (e) {
+              post({ type: 'error', page, message: e instanceof Error ? e.message : String(e) })
+            }
+          }
+          FINE_FILE
+          cat > sorgente/build-ps.mjs <<'FINE_FILE'
+          // PianoScroll: compila il worker di riconoscimento e copia onnxruntime-web e i modelli (a pezzi
+          // da 14 MB, caricabili su GitHub anche dal browser) nella cartella indicata.
+          //   node scripts/build-ps.mjs /percorso/app/omr
+          import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+          import { resolve } from 'node:path'
+          import { build } from 'esbuild'
+          import { MODELS } from '../src/model-files.ts'
+
+          const outDir = resolve(process.argv[2] ?? 'dist-ps')
+          const at = (p) => resolve(outDir, p)
+          const root = (p) => new URL(`../${p}`, import.meta.url).pathname
+          const partSize = 14 * 1000 * 1000
+
+          rmSync(outDir, { recursive: true, force: true })
+          mkdirSync(at('ort'), { recursive: true })
+          mkdirSync(at('models'), { recursive: true })
+
+          const nodeBuiltins = {
+            name: 'node-builtins',
+            setup(b) {
+              b.onResolve({ filter: /^(fs|path|crypto|worker_threads|perf_hooks)$/ }, (a) => ({ path: a.path, namespace: 'empty' }))
+              b.onLoad({ filter: /.*/, namespace: 'empty' }, () => ({ contents: 'export default {}', loader: 'js' }))
+            },
+          }
+          await build({
+            bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true,
+            legalComments: 'none', logLevel: 'warning', plugins: [nodeBuiltins],
+            alias: { 'onnxruntime-web': 'onnxruntime-web/wasm' },
+            conditions: ['onnxruntime-web-use-extern-wasm'],
+            banner: { js: '// PianoScroll OMR worker. Basato su homrly (github.com/goodgriefgnome/homrly) e homr (github.com/liebharc/homr). Licenza AGPL-3.0.' },
+            entryPoints: [root('site/ps-worker.ts')], outfile: at('omr-worker.js'),
+          })
+          for (const name of ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm'])
+            copyFileSync(root(`node_modules/onnxruntime-web/dist/${name}`), at(`ort/${name}`))
+
+          const manifest = {}
+          for (const [name, model] of Object.entries(MODELS)) {
+            const src = root(`models/${model.file}`)
+            if (!existsSync(src)) throw new Error(`${model.file} mancante`)
+            const bytes = readFileSync(src)
+            const parts = []
+            for (let off = 0, i = 0; off < bytes.length; off += partSize, i++) {
+              const part = `${name}-${i}.wasm`
+              writeFileSync(at(`models/${part}`), bytes.subarray(off, off + partSize))
+              parts.push(part)
+            }
+            manifest[model.file] = { size: bytes.length, parts }
+          }
+          writeFileSync(at('models/manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+          console.log('OK ->', outDir)
+          FINE_FILE
+          cat > sorgente/model-files.ts <<'FINE_FILE'
+          /**
+           * homr's ONNX models, as published in its `onnx_checkpoints` release, unzipped.
+           * The hashes are SHA-256 of the `.onnx` files.
+           */
+          export const MODELS = {
+            segnet: {
+              file: 'segnet_308-3296ccd40960f90ca6ab9c035cca945675d30a0f.onnx',
+              sha256: '6ed36640db4ef5d223098b6d5efe4eda97c66b24a2c72faab8a018c749003a8d',
+            },
+            encoder: {
+              file: 'encoder_pytorch_model_617-b37c78a93962ecd3b4d64c17c1e4e9452e695497.onnx',
+              sha256: '5d3e126bf82659119f043d02e175049fb6caee258d10722655baa2e5dbbc0101',
+            },
+            decoder: {
+              file: 'decoder_pytorch_model_617-b37c78a93962ecd3b4d64c17c1e4e9452e695497.onnx',
+              sha256: 'a9ec701ded132e720807b1d0910bc6ee0677cba1c2807a4d4c82cdf5ba48c691',
+            },
+            staffRelations: {
+              file: 'staff_relations_pdmx2-cc40992a36690003f7ed2bebe197016f19242fa6.onnx',
+              sha256: '893336b40287303b335b3c9ff9c678316e6f00d95e87973fe12cd0e4d0b2a582',
+            },
+            staffPieces: {
+              file: 'staff_pieces_h1-165e413e0edb2d8d2486e2bface8f345e6641ec9.onnx',
+              sha256: '24c77f647cb0f8f01480089c2f43648c7aead76e75d0ab26667445f3e2fd3f65',
+            },
+          } as const
+          FINE_FILE
+          cat > sorgente/LEGGIMI.md <<'FINE_FILE'
+          # Codice sorgente del riconoscimento
+
+          `omr/omr-worker.js` è compilato da **homrly** (https://github.com/goodgriefgnome/homrly,
+          commit 8e05e80de4e4e1169d3b4fb9802d3be28df41d89), porting nel browser di **homr**
+          (https://github.com/liebharc/homr). Licenza AGPL-3.0.
+
+          Modifiche rispetto a homrly, tutte in questa cartella:
+          - `ps-worker.ts`: worker che restituisce il MusicXML (al posto del LilyPond) e la pagina letta;
+          - `model-files.ts`: usa i modelli homr 617 (encoder/decoder `pytorch_model_617-b37c78a93962ecd3b4d64c17c1e4e9452e695497`),
+            perché i modelli 566 indicati da homrly non sono più scaricabili;
+          - `build-ps.mjs`: compila il worker e divide i modelli in parti da 14 MB.
+
+          La compilazione è automatica: a ogni modifica del repository GitHub esegue `.github/workflows/pubblica.yml`,
+          che scarica homrly al commit indicato, copia questi tre file in `site/`, `scripts/` e `src/`,
+          scarica i modelli (controllandone l'impronta SHA-256), compila e pubblica il sito con la cartella `omr/`.
+
+          Modelli di riconoscimento: homr, licenza CC BY-SA 4.0 (vedi LICENSE_WEIGHTS.md nel repository di homr).
+          FINE_FILE
+          cp sorgente/ps-worker.ts homrly/site/ps-worker.ts
+          cp sorgente/build-ps.mjs homrly/scripts/build-ps.mjs
+          cp sorgente/model-files.ts homrly/src/model-files.ts
+
+      - name: Installa le dipendenze
+        working-directory: homrly
+        run: npm ci --no-audit --no-fund
+
+      - name: Scarica e controlla i modelli di homr
+        working-directory: homrly
+        run: npm run fetch-models
+
+      - name: Compila il lettore e prepara il sito
+        run: |
+          mkdir -p _site
+          (cd homrly && node scripts/build-ps.mjs "$GITHUB_WORKSPACE/_site/omr")
+          cp pianoscroll/index.html pianoscroll/coi-sw.js pianoscroll/LICENSE pianoscroll/README.md _site/
+          mkdir -p _site/omr/sorgente
+          cp sorgente/* _site/omr/sorgente/
+          touch _site/.nojekyll
+          du -sh _site
+          find _site -type f | sort
+
+      - name: Carica il sito
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Pubblica su GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
