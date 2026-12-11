@@ -3,195 +3,262 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#f6f3ec">
 <meta name="description" content="PianoScroll: segui lo spartito mentre suoni il pianoforte. Gratis, dal telefono o dal tablet.">
 <title>PianoScroll</title>
 <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.8.7/build/opensheetmusicdisplay.min.js"></script>
 <style>
   :root {
-    --ink: #1d2433; --muted: #6b7385; --line: #e3e6ec; --bg: #f5f6f8;
-    --accent: #c2410c; --accent-dark: #9a3412; --soft: #fff4ed; --panel: #fff;
-    --bar: 76px;
+    --bg: #f6f3ec; --surface: #fffdf8; --ink: #2e3236; --muted: #7b7f86; --line: #e6e0d4;
+    --accent: #6f8aa6; --accent-strong: #56718e; --accent-soft: #e9eef3; --accent-ink: #3e5873;
+    --shadow: 0 1px 2px rgba(46,50,54,.05), 0 6px 20px rgba(46,50,54,.06);
+    --radius: 16px; --bar: 84px;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; }
-  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-         color: var(--ink); background: var(--bg); }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink);
+         background: var(--bg); -webkit-font-smoothing: antialiased; }
   button { font: inherit; cursor: pointer; color: inherit; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   /* ---------- Barra superiore ---------- */
   header {
-    position: sticky; top: 0; z-index: 40; background: var(--panel);
+    position: sticky; top: 0; z-index: 40; background: rgba(246,243,236,.92);
+    backdrop-filter: saturate(1.2) blur(10px); -webkit-backdrop-filter: saturate(1.2) blur(10px);
     border-bottom: 1px solid var(--line);
-    display: flex; align-items: center; gap: 12px;
-    padding: 10px 14px; padding-top: max(10px, env(safe-area-inset-top));
+    padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top));
   }
-  .brand { font-weight: 700; font-size: 18px; white-space: nowrap; }
-  .brand span { color: var(--accent); }
+  .head-row { display: flex; align-items: center; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 17px;
+           letter-spacing: .2px; white-space: nowrap; }
+  .brand svg { width: 22px; height: 22px; }
   #title { flex: 1; min-width: 0; color: var(--muted); font-size: 14px;
            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .btn {
-    border: 1px solid var(--line); background: var(--panel);
-    padding: 9px 14px; border-radius: 10px; font-size: 15px; white-space: nowrap;
-  }
-  .btn:active { background: #f0f1f4; }
+  .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 12px;
+         padding: 9px 15px; font-size: 15px; white-space: nowrap; }
+  .btn:active { background: var(--accent-soft); }
+
+  /* Modalità Nomi / Dita */
+  #tools { display: none; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  #tools.show { display: flex; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line);
+          background: var(--surface); border-radius: 999px; padding: 7px 14px; font-size: 14px; }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+  .chip.on { background: var(--accent-soft); border-color: #c9d5e1; color: var(--accent-ink); font-weight: 600; }
+  .chip.on .dot { background: var(--accent); }
+  #toolHint { font-size: 13px; color: var(--muted); }
 
   /* ---------- Contenuto ---------- */
-  main { padding: 14px 10px calc(var(--bar) + 30px + env(safe-area-inset-bottom)); }
-  #score { background: #fff; border: 1px solid var(--line); border-radius: 12px;
-           padding: 4px 0; display: none; overflow: hidden; }
+  main { padding: 16px 12px calc(var(--bar) + 30px + env(safe-area-inset-bottom)); }
+  #score { position: relative; background: var(--surface); border: 1px solid var(--line);
+           border-radius: var(--radius); padding: 6px 0; display: none; overflow: hidden; box-shadow: var(--shadow); }
+  #score.tapping { cursor: pointer; }
+  #marks { position: absolute; inset: 0; pointer-events: none; }
+  .mk-name { position: absolute; transform: translate(-100%, -50%); background: rgba(233,238,243,.93);
+             color: var(--accent-ink); border: 1px solid #c9d5e1; border-radius: 6px;
+             font-size: 11px; font-weight: 600; line-height: 1; padding: .18em .32em; white-space: nowrap; }
+  .mk-finger { position: absolute; transform: translate(-50%, -50%); min-width: 15px; text-align: center;
+               background: var(--surface); color: var(--ink); border-radius: 5px;
+               font: 700 13px/1 Georgia, "Times New Roman", serif; padding: 1px 2px; }
 
-  #welcome { max-width: 560px; margin: 4vh auto 0; text-align: center; padding: 0 6px; }
-  .card { background: #fff; border: 1px solid var(--line); border-radius: 16px;
-          padding: 28px 22px; }
-  #welcome h1 { font-size: 22px; margin: 0 0 8px; }
-  #welcome p { color: var(--muted); line-height: 1.5; margin: 8px 0; font-size: 15px; }
-  .primary {
-    display: block; width: 100%; margin-top: 14px; background: var(--accent); color: #fff;
-    border: none; padding: 15px; border-radius: 12px; font-size: 17px; font-weight: 600;
-  }
-  .primary:active { background: var(--accent-dark); }
-  .secondary {
-    display: block; width: 100%; margin-top: 10px; background: #fff; color: var(--ink);
-    border: 1px solid var(--line); padding: 14px; border-radius: 12px; font-size: 16px;
-  }
-  .link { background: none; border: none; color: var(--accent); font-size: 15px;
-          padding: 10px; margin-top: 6px; text-decoration: underline; }
+  #welcome { max-width: 540px; margin: 5vh auto 0; text-align: center; padding: 0 4px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 20px;
+          padding: 30px 22px 22px; box-shadow: var(--shadow); }
+  .hero-icon { width: 54px; height: 54px; margin: 0 auto 12px; border-radius: 16px; background: var(--accent-soft);
+               display: grid; place-items: center; }
+  .hero-icon svg { width: 30px; height: 30px; }
+  #welcome h1 { font-size: 23px; font-weight: 650; margin: 0 0 8px; letter-spacing: -.2px; }
+  #welcome p { color: var(--muted); line-height: 1.55; margin: 8px 0 4px; font-size: 15px; }
+  .primary { display: block; width: 100%; margin-top: 18px; background: var(--accent); color: #fff;
+             border: none; padding: 15px; border-radius: 14px; font-size: 17px; font-weight: 600; }
+  .primary:active { background: var(--accent-strong); }
+  .secondary { display: block; width: 100%; margin-top: 10px; background: var(--surface); color: var(--ink);
+               border: 1px solid var(--line); padding: 14px; border-radius: 14px; font-size: 16px; }
+  .secondary:active { background: var(--accent-soft); }
+  .links { display: flex; justify-content: center; gap: 18px; margin-top: 14px; flex-wrap: wrap; }
+  .link { background: none; border: none; color: var(--accent-ink); font-size: 14.5px; padding: 6px;
+          text-decoration: underline; text-decoration-color: #c9d5e1; text-underline-offset: 3px; }
   #resumeBtn { display: none; }
 
   /* ---------- Barra comandi in basso ---------- */
-  #player {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
-    background: var(--panel); border-top: 1px solid var(--line);
-    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
-    display: none; align-items: center; gap: 12px;
-    box-shadow: 0 -4px 16px rgba(0,0,0,.05);
-  }
-  #player.show { display: flex; }
-  .round {
-    width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--line);
-    background: #fff; display: grid; place-items: center; font-size: 16px; flex: none;
-  }
-  .play {
-    width: 60px; height: 60px; border-radius: 50%; border: none; flex: none;
-    background: var(--accent); color: #fff; font-size: 22px; display: grid; place-items: center;
-  }
-  .play:active { background: var(--accent-dark); }
-  .tempo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .tempo-top { display: flex; justify-content: space-between; font-size: 13px;
-               color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; gap: 8px; }
-  .tempo-top b { color: var(--ink); font-weight: 600; }
-  input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; margin: 0; }
+  #player { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: none;
+            background: rgba(255,253,248,.96); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+            border-top: 1px solid var(--line); box-shadow: 0 -6px 24px rgba(46,50,54,.06);
+            padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  #player.show { display: block; }
+  .player-row { display: flex; align-items: center; gap: 8px; max-width: 760px; margin: 0 auto; }
+  .round { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface);
+           display: grid; place-items: center; flex: none; }
+  .round:active { background: var(--accent-soft); }
+  .round svg, .play svg { width: 18px; height: 18px; }
+  .play { width: 60px; height: 60px; border-radius: 50%; border: none; flex: none; background: var(--accent);
+          color: #fff; display: grid; place-items: center; box-shadow: 0 4px 14px rgba(86,113,142,.3); }
+  .play:active { background: var(--accent-strong); }
+  .play svg { width: 22px; height: 22px; }
+  .speed { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .speed-label { font-size: 12px; color: var(--muted); display: flex; gap: 8px; white-space: nowrap; }
+  .speed-ctl { display: flex; align-items: center; gap: 8px; }
+  .speed-ctl { gap: 6px; }
+  .speed-ctl .round { width: 38px; height: 38px; font-size: 22px; line-height: 1; }
+  .speed-ctl .round:disabled { opacity: .35; }
+  #speedOut { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; font-size: 18px; cursor: pointer; white-space: nowrap; }
+  .speed-label { white-space: nowrap; }
+  @media (max-width: 380px) { .round { width: 42px; height: 42px; } .speed-label { font-size: 11px; } }
+  #speedOut b { font-weight: 650; }
 
-  /* ---------- Pannello impostazioni ---------- */
-  .backdrop { position: fixed; inset: 0; background: rgba(20,24,33,.4); z-index: 60;
-              display: none; }
+  /* ---------- Pannelli ---------- */
+  .backdrop { position: fixed; inset: 0; background: rgba(46,50,54,.32); z-index: 60; display: none; }
   .backdrop.show { display: block; }
-  .sheet {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 61; background: #fff;
-    border-radius: 18px 18px 0 0; max-width: 620px; margin: 0 auto;
-    padding: 10px 20px calc(20px + env(safe-area-inset-bottom));
-    transform: translateY(105%); transition: transform .22s ease;
-    max-height: 85vh; overflow-y: auto;
-  }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 61; background: var(--surface);
+           border-radius: 22px 22px 0 0; max-width: 620px; margin: 0 auto;
+           padding: 10px 20px calc(20px + env(safe-area-inset-bottom));
+           transform: translateY(105%); transition: transform .24s ease; max-height: 88vh; overflow-y: auto;
+           box-shadow: 0 -10px 40px rgba(46,50,54,.12); }
   .sheet.show { transform: translateY(0); }
-  .grab { width: 40px; height: 5px; border-radius: 3px; background: #d5d9e0; margin: 0 auto 14px; }
-  .sheet h3 { margin: 4px 0 14px; font-size: 18px; }
+  .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 14px; }
+  .sheet h3 { margin: 4px 0 6px; font-size: 18px; font-weight: 650; }
+  .sheet .sub { color: var(--muted); font-size: 14px; margin: 0 0 12px; line-height: 1.45; }
   .setting { padding: 14px 0; border-top: 1px solid var(--line); }
   .setting:first-of-type { border-top: none; }
   .setting .label { font-size: 14px; color: var(--muted); margin-bottom: 8px; }
-  .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .seg button { flex: 1; border: none; background: #fff; padding: 11px 4px; font-size: 14px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .seg button { flex: 1; border: none; background: var(--surface); padding: 11px 4px; font-size: 14px; }
   .seg button + button { border-left: 1px solid var(--line); }
-  .seg button.on { background: var(--soft); color: var(--accent-dark); font-weight: 600; }
+  .seg button.on { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .toggle { position: relative; width: 52px; height: 30px; flex: none; }
   .toggle input { opacity: 0; width: 0; height: 0; }
-  .toggle span { position: absolute; inset: 0; background: #d5d9e0; border-radius: 30px;
-                 transition: background .15s; }
-  .toggle span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px;
-                        height: 24px; border-radius: 50%; background: #fff; transition: left .15s;
-                        box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+  .toggle span { position: absolute; inset: 0; background: #d9d4ca; border-radius: 30px; transition: background .15s; }
+  .toggle span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px;
+                        border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
   .toggle input:checked + span { background: var(--accent); }
   .toggle input:checked + span::after { left: 25px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; margin: 0; }
   .size { display: flex; gap: 8px; align-items: center; }
   .size output { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+  .twocol { display: flex; gap: 10px; }
+  .twocol .secondary { margin-top: 0; font-size: 14.5px; padding: 12px 8px; }
 
-  /* ---------- Messaggi ---------- */
-  #modal { position: fixed; inset: 0; background: rgba(20,24,33,.45); z-index: 80;
-           display: none; align-items: center; justify-content: center; padding: 18px; }
-  #modal.show { display: flex; }
-  .modal-box { background: #fff; border-radius: 16px; padding: 22px; max-width: 480px;
-               width: 100%; max-height: 85vh; overflow-y: auto; }
-  .modal-box h3 { margin: 0 0 10px; font-size: 19px; }
-  .modal-box .body { color: #3a4152; line-height: 1.55; font-size: 15px; }
-  .modal-box ul, .modal-box ol { padding-left: 20px; }
-  .modal-box li { margin: 6px 0; }
-  .modal-box .actions { text-align: right; margin-top: 16px; }
+  /* Scelta della velocità */
+  .speed-options { display: grid; gap: 10px; }
+  .speed-opt { display: flex; justify-content: space-between; align-items: center; text-align: left;
+               border: 1px solid var(--line); background: var(--surface); border-radius: 14px; padding: 14px 16px; }
+  .speed-opt b { font-size: 16px; font-weight: 600; }
+  .speed-opt span { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .speed-opt.on, .speed-opt:active { background: var(--accent-soft); border-color: #c9d5e1; }
 
-  #busy { position: fixed; inset: 0; background: rgba(245,246,248,.92); z-index: 90;
-          display: none; align-items: center; justify-content: center; text-align: center; }
-  #busy.show { display: flex; }
-  .spinner { width: 40px; height: 40px; margin: 0 auto 14px; border-radius: 50%;
-             border: 4px solid #e3e6ec; border-top-color: var(--accent);
-             animation: spin 1s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  /* Scelta del dito */
+  #fingerPop { position: absolute; z-index: 30; display: none; background: var(--surface); border: 1px solid var(--line);
+               border-radius: 14px; box-shadow: 0 8px 28px rgba(46,50,54,.18); padding: 6px; gap: 4px;
+               transform: translate(-50%, 12px); }
+  #fingerPop.show { display: flex; }
+  #fingerPop button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line);
+                      background: var(--surface); font: 700 17px Georgia, serif; }
+  #fingerPop button.on { background: var(--accent-soft); border-color: #c9d5e1; color: var(--accent-ink); }
+  #fingerPop button.del { font: 500 13px system-ui, sans-serif; width: auto; padding: 0 10px; color: var(--muted); }
 
   /* ---------- Conversione PDF / foto ---------- */
-  #convert { position: fixed; inset: 0; z-index: 85; background: #f5f6f8;
-             display: none; align-items: center; justify-content: center; padding: 24px; }
+  #convert { position: fixed; inset: 0; z-index: 85; background: var(--bg); display: none;
+             align-items: center; justify-content: center; padding: 24px; }
   #convert.show { display: flex; }
   .conv-box { width: 100%; max-width: 440px; text-align: center; }
-  .conv-box h2 { font-size: 20px; margin: 0 0 6px; }
+  .conv-box h2 { font-size: 20px; font-weight: 650; margin: 0 0 6px; }
   #convStage { font-size: 16px; font-weight: 600; margin-top: 18px; min-height: 22px; }
   #convDetail { color: var(--muted); font-size: 14px; margin-top: 6px; line-height: 1.5; min-height: 42px; }
-  .bar { height: 10px; background: #e3e6ec; border-radius: 6px; overflow: hidden; margin-top: 14px; }
+  .bar { height: 8px; background: var(--line); border-radius: 6px; overflow: hidden; margin-top: 14px; }
   .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
   #convTip { font-size: 13px; color: var(--muted); margin-top: 18px; line-height: 1.5; }
   #convCancel { margin-top: 20px; }
+
+  /* ---------- Messaggi ---------- */
+  #modal { position: fixed; inset: 0; background: rgba(46,50,54,.4); z-index: 80; display: none;
+           align-items: center; justify-content: center; padding: 18px; }
+  #modal.show { display: flex; }
+  .modal-box { background: var(--surface); border-radius: 20px; padding: 22px; max-width: 480px; width: 100%;
+               max-height: 85vh; overflow-y: auto; box-shadow: 0 20px 50px rgba(46,50,54,.2); }
+  .modal-box h3 { margin: 0 0 10px; font-size: 19px; font-weight: 650; }
+  .modal-box .body { color: #3d4247; line-height: 1.55; font-size: 15px; }
+  .modal-box ul { padding-left: 20px; }
+  .modal-box li { margin: 6px 0; }
+  .modal-box .actions { text-align: right; margin-top: 16px; display: flex; justify-content: flex-end; gap: 8px; }
+  .modal-box a { color: var(--accent-ink); }
   .credits { font-size: 13px; color: var(--muted); line-height: 1.55; }
 
+  #busy { position: fixed; inset: 0; background: rgba(246,243,236,.92); z-index: 90; display: none;
+          align-items: center; justify-content: center; text-align: center; }
+  #busy.show { display: flex; }
+  .spinner { width: 38px; height: 38px; margin: 0 auto 14px; border-radius: 50%; border: 3px solid var(--line);
+             border-top-color: var(--accent); animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
   #toast { position: fixed; left: 50%; transform: translateX(-50%);
-           bottom: calc(var(--bar) + 26px + env(safe-area-inset-bottom));
-           background: #1d2433; color: #fff; padding: 10px 16px; border-radius: 10px;
-           font-size: 14px; z-index: 70; opacity: 0; transition: opacity .25s;
-           pointer-events: none; width: max-content; max-width: 90vw; text-align: center; }
+           bottom: calc(var(--bar) + 26px + env(safe-area-inset-bottom)); background: #3a3f44; color: #fff;
+           padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 95; opacity: 0;
+           transition: opacity .25s; pointer-events: none; width: max-content; max-width: 90vw; text-align: center; }
   #toast.show { opacity: 1; }
 </style>
 </head>
 <body>
 
 <header>
-  <div class="brand">Piano<span>Scroll</span></div>
-  <div id="title"></div>
-  <button class="btn" id="openBtn" style="display:none">Apri</button>
+  <div class="head-row">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#6f8aa6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
+      PianoScroll
+    </div>
+    <div id="title"></div>
+    <button class="btn" id="openBtn" style="display:none">Apri</button>
+  </div>
+  <div id="tools">
+    <button class="chip" id="namesMode"><span class="dot"></span>Nomi note</button>
+    <button class="chip" id="fingerMode"><span class="dot"></span>Diteggiatura</button>
+    <span id="toolHint"></span>
+  </div>
 </header>
 
 <main>
   <section id="welcome">
     <div class="card">
+      <div class="hero-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#56718e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
+      </div>
       <h1>Segui lo spartito mentre suoni</h1>
       <p>Apri uno spartito in <b>PDF</b>, una <b>foto</b> o un file <b>MusicXML</b>:
-         PianoScroll lo legge, lo suona al tempo giusto e ti mostra con un cursore dove sei arrivato.</p>
+         PianoScroll lo legge, lo suona alla velocità che scegli e ti mostra con un cursore dove sei arrivato.</p>
       <button class="primary" id="openBtn2">Apri uno spartito</button>
       <button class="secondary" id="cameraBtn">Fotografa lo spartito</button>
       <button class="secondary" id="resumeBtn"></button>
       <button class="secondary" id="demoBtn">Prova con un brano di esempio</button>
-      <button class="link" id="helpBtn">Consigli per un buon risultato</button>
-      <button class="link" id="infoBtn" style="display:block;margin:0 auto">Informazioni</button>
+      <div class="links">
+        <button class="link" id="helpBtn">Consigli</button>
+        <button class="link" id="infoBtn">Informazioni</button>
+      </div>
     </div>
   </section>
-  <div id="score"></div>
+  <div id="score"><div id="osmd"></div><div id="marks"></div>
+    <div id="fingerPop" role="dialog" aria-label="Scegli il dito">
+      <button data-f="1">1</button><button data-f="2">2</button><button data-f="3">3</button>
+      <button data-f="4">4</button><button data-f="5">5</button><button class="del" data-f="0">Togli</button>
+    </div>
+  </div>
 </main>
 
 <div id="player">
-  <button class="round" id="stopBtn" aria-label="Torna all'inizio">&#9632;</button>
-  <button class="play" id="playBtn" aria-label="Suona">&#9654;</button>
-  <div class="tempo">
-    <div class="tempo-top"><span id="position"></span><b id="speedOut"></b></div>
-    <input type="range" id="speed" min="25" max="150" step="5" value="100" aria-label="Tempo">
+  <div class="player-row">
+    <button class="round" id="stopBtn" aria-label="Torna all'inizio">
+      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+    <button class="play" id="playBtn" aria-label="Suona"></button>
+    <div class="speed">
+      <div class="speed-label"><span id="bpmOut"></span><span>·</span><span id="position"></span></div>
+      <div class="speed-ctl">
+        <button class="round" id="slowerBtn" aria-label="Più lento">&minus;</button>
+        <div id="speedOut"></div>
+        <button class="round" id="fasterBtn" aria-label="Più veloce">+</button>
+      </div>
+    </div>
+    <button class="round" id="settingsBtn" aria-label="Impostazioni">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
   </div>
-  <button class="round" id="settingsBtn" aria-label="Impostazioni">&#9881;</button>
 </div>
 
 <div class="backdrop" id="backdrop"></div>
@@ -227,11 +294,27 @@
     </div>
   </div>
   <div class="setting">
+    <div class="label">Annotazioni di questo brano</div>
+    <div class="twocol">
+      <button class="secondary" id="clearNames">Cancella i nomi</button>
+      <button class="secondary" id="clearFingers">Cancella le dita</button>
+    </div>
+  </div>
+  <div class="setting">
     <button class="secondary" id="openBtn3" style="margin-top:0">Apri un altro spartito</button>
     <button class="secondary" id="saveXmlBtn" style="display:none">Salva lo spartito letto (MusicXML)</button>
-    <button class="link" id="helpBtn2">Consigli per un buon risultato</button>
-    <button class="link" id="infoBtn2">Informazioni</button>
+    <div class="links">
+      <button class="link" id="helpBtn2">Consigli</button>
+      <button class="link" id="infoBtn2">Informazioni</button>
+    </div>
   </div>
+</div>
+
+<div class="sheet" id="speedSheet" role="dialog" aria-label="Velocità di studio">
+  <div class="grab"></div>
+  <h3>A che velocità vuoi studiare?</h3>
+  <p class="sub">Resta questa finché non la cambi con i tasti − e + in basso.</p>
+  <div class="speed-options" id="speedOptions"></div>
 </div>
 
 <input type="file" id="fileInput" multiple hidden>
@@ -255,12 +338,11 @@
   <div class="modal-box">
     <h3 id="modalTitle"></h3>
     <div class="body" id="modalBody"></div>
-    <div class="actions"><button class="btn" id="modalOk">OK</button></div>
+    <div class="actions"><button class="btn" id="modalCancel" style="display:none">Annulla</button><button class="btn" id="modalOk">OK</button></div>
   </div>
 </div>
 
 <div id="toast"></div>
-
 <script>
 "use strict";
 // =====================================================================
@@ -272,7 +354,7 @@ const ui = {
   resumeBtn: $("resumeBtn"), demoBtn: $("demoBtn"), helpBtn: $("helpBtn"), helpBtn2: $("helpBtn2"),
   fileInput: $("fileInput"), welcome: $("welcome"), score: $("score"),
   player: $("player"), playBtn: $("playBtn"), stopBtn: $("stopBtn"), position: $("position"),
-  speed: $("speed"), speedOut: $("speedOut"), settingsBtn: $("settingsBtn"),
+  speedOut: $("speedOut"), settingsBtn: $("settingsBtn"), slowerBtn: $("slowerBtn"), fasterBtn: $("fasterBtn"),
   backdrop: $("backdrop"), sheet: $("sheet"), hands: $("hands"), handsSetting: $("handsSetting"),
   metro: $("metro"), volume: $("volume"), zoomIn: $("zoomIn"), zoomOut: $("zoomOut"),
   zoomLabel: $("zoomOut2"), busy: $("busy"), busyText: $("busyText"),
@@ -281,6 +363,10 @@ const ui = {
   cameraBtn: $("cameraBtn"), cameraInput: $("cameraInput"), infoBtn: $("infoBtn"), infoBtn2: $("infoBtn2"),
   saveXmlBtn: $("saveXmlBtn"), convert: $("convert"), convStage: $("convStage"), convBar: $("convBar"),
   convDetail: $("convDetail"), convCancel: $("convCancel"),
+  tools: $("tools"), namesMode: $("namesMode"), fingerMode: $("fingerMode"), toolHint: $("toolHint"),
+  osmdBox: $("osmd"), marks: $("marks"), fingerPop: $("fingerPop"), speedSheet: $("speedSheet"),
+  speedOptions: $("speedOptions"), clearNames: $("clearNames"), clearFingers: $("clearFingers"),
+  modalCancel: $("modalCancel"),
 };
 
 const S = {
@@ -290,6 +376,7 @@ const S = {
   anchorCtx: 0, anchorBase: 0, schedIdx: 0, clickIdx: 0,
   timer: null, raf: null, voices: new Set(), wakeLock: null,
   renderedWidth: 0, converted: null,
+  scoreId: null, notes: [], names: new Set(), fingers: {}, mode: null, popKey: null,
 };
 
 // =====================================================================
@@ -308,7 +395,19 @@ function showModal(title, html) {
   ui.modalTitle.textContent = title; ui.modalBody.innerHTML = html;
   ui.modal.classList.add("show");
 }
-ui.modalOk.onclick = () => ui.modal.classList.remove("show");
+ui.modalOk.onclick = () => {
+  ui.modal.classList.remove("show");
+  const cb = ui.modalOk._then; ui.modalOk._then = null; ui.modalCancel.style.display = "none";
+  if (cb) cb();
+};
+ui.modalCancel.onclick = () => {
+  ui.modal.classList.remove("show"); ui.modalOk._then = null; ui.modalCancel.style.display = "none";
+};
+function confirmModal(title, html, onYes) {
+  showModal(title, html);
+  ui.modalCancel.style.display = "";
+  ui.modalOk._then = onYes;
+}
 function esc(t) { const d = document.createElement("div"); d.textContent = t; return d.innerHTML; }
 let toastTimer = null;
 function toast(msg, ms = 3000) {
@@ -356,15 +455,38 @@ const Sound = {
   ensure() {
     if (!this.ctx) {
       const C = window.AudioContext || window.webkitAudioContext;
-      this.ctx = new C();
-      this.master = this.ctx.createGain();
+      const ctx = this.ctx = new C();
+      // volume -> (suono diretto + riverbero leggero di una stanza) -> compressore morbido -> uscita
+      this.master = ctx.createGain();
       this.master.gain.value = this.volumeValue();
-      this.master.connect(this.ctx.destination);
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.knee.value = 18; comp.ratio.value = 3;
+      comp.attack.value = 0.005; comp.release.value = 0.25;
+      const dry = ctx.createGain(); dry.gain.value = 0.9;
+      const wet = ctx.createGain(); wet.gain.value = 0.22;
+      const verb = ctx.createConvolver(); verb.buffer = this.roomImpulse(2.2);
+      this.master.connect(dry).connect(comp);
+      this.master.connect(verb).connect(wet).connect(comp);
+      comp.connect(ctx.destination);
     }
     if (this.ctx.state !== "running") this.ctx.resume();
     return this.ctx;
   },
   volumeValue() { const v = ui.volume.value / 100; return v * v * 1.6; },
+  // Risposta di una stanza (rumore che si spegne): dà profondità senza "effetto eco"
+  roomImpulse(seconds) {
+    const ctx = this.ctx, rate = ctx.sampleRate, len = Math.floor(rate * seconds);
+    const buf = ctx.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        const t = i / rate;
+        const env = Math.pow(1 - i / len, 3.2) * (t < 0.012 ? t / 0.012 : 1);
+        d[i] = (Math.random() * 2 - 1) * env * 0.5;
+      }
+    }
+    return buf;
+  },
   setVolume() { if (this.master) this.master.gain.value = this.volumeValue(); },
 
   sampleList() {
@@ -417,10 +539,17 @@ const Sound = {
       src = ctx.createBufferSource();
       src.buffer = this.buffers.get(sm);
       src.playbackRate.value = Math.pow(2, (midi - sm) / 12);
-      src.connect(g);
+      // note più piano = suono più morbido, come su un pianoforte vero
+      const tone = ctx.createBiquadFilter();
+      tone.type = "lowpass"; tone.Q.value = 0.4;
+      tone.frequency.value = Math.min(16000, 1800 + vel * vel * 14000 + Math.max(0, midi - 60) * 120);
+      src.connect(tone).connect(g);
       g.gain.setValueAtTime(vel, when);
       g.gain.setValueAtTime(vel, end);
-      g.gain.exponentialRampToValueAtTime(0.0008, end + release);
+      g.gain.setTargetAtTime(0, end, 0.11);          // smorzatore: spegnimento naturale
+      src.start(when); src.stop(end + 0.9);
+      const v = { src, g }; S.voices.add(v); src.onended = () => S.voices.delete(v);
+      return;
     } else {
       src = ctx.createOscillator();
       src.type = "triangle";
@@ -476,10 +605,10 @@ function createOsmd() {
       "Non riesco a caricare il visualizzatore di spartiti. Controlla la connessione internet e riapri la pagina.");
     return null;
   }
-  return new opensheetmusicdisplay.OpenSheetMusicDisplay("score", {
+  return new opensheetmusicdisplay.OpenSheetMusicDisplay("osmd", {
     autoResize: false, backend: "svg", drawTitle: true, drawSubtitle: true,
     drawComposer: true, drawPartNames: false, drawCredits: false, followCursor: true,
-    cursorsOptions: [{ type: 0, color: "#c2410c", alpha: 0.35, follow: true }],
+    cursorsOptions: [{ type: 0, color: "#6f8aa6", alpha: 0.28, follow: true }],
   });
 }
 
@@ -568,7 +697,29 @@ function updatePosition() {
 }
 function updateSpeedLabel() {
   const pct = Math.round(S.speed * 100);
-  ui.speedOut.textContent = S.loaded ? `${Math.round(S.baseBpm * S.speed)} BPM` : `${pct}%`;
+  ui.speedOut.innerHTML = `<b>${pct}%</b>`;
+  $("bpmOut").textContent = `Velocità ${Math.round(S.baseBpm * S.speed)} BPM`;
+  ui.slowerBtn.disabled = S.speed <= 0.25 + 1e-9;
+  ui.fasterBtn.disabled = S.speed >= 1.5 - 1e-9;
+}
+function setSpeed(v, save = true) {
+  v = Math.min(1.5, Math.max(0.25, Math.round(v * 20) / 20));
+  if (S.playing) { S.anchorBase = nowBase(); S.anchorCtx = Sound.ctx.currentTime; }
+  S.speed = v;
+  updateSpeedLabel();
+  if (save) saveScoreData();
+}
+const SPEEDS = [[0.4, "Molto lenta"], [0.6, "Lenta"], [0.8, "Media"], [1, "Normale"]];
+function chooseSpeed() {
+  ui.speedOptions.innerHTML = "";
+  for (const [v, label] of SPEEDS) {
+    const b = document.createElement("button");
+    b.className = "speed-opt" + (Math.abs(v - S.speed) < 1e-6 ? " on" : "");
+    b.innerHTML = `<b>${label}</b><span>${Math.round(v * 100)}% · ${Math.round(S.baseBpm * v)} BPM</span>`;
+    b.onclick = () => { setSpeed(v); closeSheet(); };
+    ui.speedOptions.appendChild(b);
+  }
+  ui.backdrop.classList.add("show"); ui.speedSheet.classList.add("show");
 }
 function restoreCursor() {
   const c = S.osmd.cursor;
@@ -582,7 +733,191 @@ function rerender() {
   S.renderedWidth = window.innerWidth;
   restoreCursor();
   ui.zoomLabel.textContent = Math.round(S.zoom * 100) + "%";
+  indexNotes(); renderMarks();
 }
+
+// =====================================================================
+// NOMI DELLE NOTE E DITEGGIATURA
+// =====================================================================
+// Ogni brano ha un'impronta: velocità, nomi e dita vengono ricordati per quel brano.
+function scoreIdOf(text) {
+  let h = 2166136261;
+  const step = Math.max(1, Math.floor(text.length / 20000));
+  for (let i = 0; i < text.length; i += step) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36) + "-" + text.length.toString(36);
+}
+function saveScoreData() {
+  if (!S.scoreId) return;
+  Store.set("score_" + S.scoreId, { speed: S.speed, names: [...S.names], fingers: S.fingers });
+}
+
+const NOTE_IT = { 0: "Do", 2: "Re", 4: "Mi", 5: "Fa", 7: "Sol", 9: "La", 11: "Si" };
+const ACC = { "1": "♯", "-1": "♭", "2": "𝄪", "-2": "𝄫" };
+function noteName(sn) {
+  const p = sn.Pitch;
+  if (!p) return "";
+  return (NOTE_IT[p.FundamentalNote] ?? "?") + (ACC[String(p.AccidentalHalfTones)] || "");
+}
+
+// Elenco di tutte le note disegnate, con chiave stabile e posizione sulla pagina
+function indexNotes() {
+  S.notes = [];
+  const gs = S.osmd && S.osmd.GraphicSheet;
+  if (!gs) return;
+  const staves = S.osmd.Sheet.Staves || [];
+  for (const row of gs.MeasureList) for (const gm of row) {
+    if (!gm) continue;
+    for (const se of gm.staffEntries) for (const gve of se.graphicalVoiceEntries) for (const gn of gve.notes) {
+      const sn = gn.sourceNote;
+      if (!sn || (sn.isRest && sn.isRest()) || !sn.Pitch) continue;
+      try {
+        const ve = sn.ParentVoiceEntry, sse = ve.ParentSourceStaffEntry;
+        const m = sse.VerticalContainerParent.ParentMeasure;
+        const staff = staves.indexOf(sse.ParentStaff);
+        const key = [m.measureListIndex, staff, ve.ParentVoice ? ve.ParentVoice.VoiceId : 0,
+                     ve.Timestamp.RealValue.toFixed(4), sn.halfTone].join("|");
+        S.notes.push({ key, gn, staff, name: noteName(sn), group: se });
+      } catch (e) { /* nota non indicizzabile */ }
+    }
+  }
+}
+
+// Posizione (in pixel, dentro il riquadro dello spartito) della testa della nota
+function notePos(n) {
+  const svg = ui.osmdBox.querySelector("svg");
+  if (!svg) return null;
+  const vb = svg.viewBox && svg.viewBox.baseVal;
+  const sr = svg.getBoundingClientRect(), box = ui.score.getBoundingClientRect();
+  const k = vb && vb.width ? sr.width / vb.width : 1;
+  const a = n.gn.PositionAndShape.AbsolutePosition;
+  return { x: sr.left - box.left + a.x * 10 * k, y: sr.top - box.top + a.y * 10 * k, k };
+}
+
+function renderMarks() {
+  ui.marks.innerHTML = "";
+  if (!S.loaded || !S.notes.length) return;
+  const byGroup = new Map();
+  for (const n of S.notes) {
+    const hasName = S.names.has(n.key), finger = S.fingers[n.key];
+    if (!hasName && !finger) continue;
+    const pos = notePos(n);
+    if (!pos) continue;
+    const item = { n, pos, hasName, finger };
+    if (!byGroup.has(n.group)) byGroup.set(n.group, []);
+    byGroup.get(n.group).push(item);
+  }
+  for (const items of byGroup.values()) {
+    // Nomi: a sinistra della testa; se due note sono troppo vicine (accordi) li sposto su colonne diverse
+    const k = items[0].pos.k;
+    const nameFont = Math.max(9, Math.min(13, 14 * k)), fingerFont = Math.max(10, Math.min(15, 16 * k));
+    const named = items.filter(i => i.hasName).sort((a, b) => a.pos.y - b.pos.y);
+    let lastY = -1e9, col = 0;
+    for (const it of named) {
+      col = (it.pos.y - lastY < nameFont + 3) ? col + 1 : 0;
+      lastY = it.pos.y;
+      const el = document.createElement("div");
+      el.className = "mk-name";
+      el.textContent = it.n.name;
+      el.style.fontSize = nameFont + "px";
+      el.style.left = (it.pos.x - 8 * k - 2 - col * (nameFont * 2.6 + 4)) + "px";
+      el.style.top = it.pos.y + "px";
+      ui.marks.appendChild(el);
+    }
+    // Dita: sopra per la mano destra, sotto per la sinistra, impilate come negli spartiti stampati
+    for (const staff of [0, 1, -1]) {
+      const fg = items.filter(i => i.finger && (staff === -1 ? i.n.staff > 1 || i.n.staff < 0 : i.n.staff === staff));
+      if (!fg.length) continue;
+      const below = staff === 1;
+      fg.sort((a, b) => below ? a.pos.y - b.pos.y : b.pos.y - a.pos.y);   // dal più vicino al più lontano
+      const edge = below ? Math.max(...fg.map(i => i.pos.y)) : Math.min(...fg.map(i => i.pos.y));
+      fg.forEach((it, i) => {
+        const el = document.createElement("div");
+        el.className = "mk-finger";
+        el.textContent = it.finger;
+        el.style.fontSize = fingerFont + "px";
+        el.style.left = it.pos.x + "px";
+        el.style.top = (edge + (below ? 1 : -1) * (fingerFont + 4 + i * (fingerFont + 2))) + "px";
+        ui.marks.appendChild(el);
+      });
+    }
+  }
+}
+
+function nearestNote(clientX, clientY) {
+  const box = ui.score.getBoundingClientRect();
+  const x = clientX - box.left, y = clientY - box.top;
+  let best = null, bestD = Infinity;
+  for (const n of S.notes) {
+    const p = notePos(n);
+    if (!p) continue;
+    const dx = (p.x - x), dy = (p.y - y) * 1.3;
+    const d = dx * dx + dy * dy;
+    if (d < bestD) { bestD = d; best = { n, p }; }
+  }
+  const limit = Math.max(16, 26 * (best ? best.p.k : 1));
+  return best && bestD <= limit * limit ? best : null;
+}
+
+const HINTS = { names: "Tocca una nota per vederne il nome; ritoccala per nasconderlo.",
+                fingers: "Tocca una nota e scegli il dito." };
+function setMode(m) {
+  S.mode = m;
+  ui.namesMode.classList.toggle("on", m === "names");
+  ui.fingerMode.classList.toggle("on", m === "fingers");
+  ui.toolHint.textContent = m ? HINTS[m] : "";
+  ui.score.classList.toggle("tapping", !!m);
+  closeFingerPop();
+}
+ui.namesMode.onclick = () => setMode(S.mode === "names" ? null : "names");
+ui.fingerMode.onclick = () => setMode(S.mode === "fingers" ? null : "fingers");
+
+function closeFingerPop() { ui.fingerPop.classList.remove("show"); S.popKey = null; }
+function openFingerPop(hit) {
+  S.popKey = hit.n.key;
+  const cur = S.fingers[hit.n.key];
+  for (const b of ui.fingerPop.querySelectorAll("button")) b.classList.toggle("on", String(cur) === b.dataset.f);
+  ui.fingerPop.classList.add("show");
+  const w = ui.fingerPop.offsetWidth, boxW = ui.score.clientWidth;
+  const x = Math.min(boxW - w / 2 - 6, Math.max(w / 2 + 6, hit.p.x));
+  ui.fingerPop.style.left = x + "px";
+  ui.fingerPop.style.top = (hit.p.y + 10) + "px";
+}
+ui.fingerPop.onclick = (e) => {
+  e.stopPropagation();
+  const b = e.target.closest("button");
+  if (!b || !S.popKey) return;
+  const f = Number(b.dataset.f);
+  if (f) S.fingers[S.popKey] = f; else delete S.fingers[S.popKey];
+  saveScoreData(); renderMarks(); closeFingerPop();
+};
+
+ui.score.addEventListener("click", (e) => {
+  if (!S.loaded || !S.mode) return;
+  if (e.target.closest("#fingerPop")) return;
+  const hit = nearestNote(e.clientX, e.clientY);
+  if (!hit) { closeFingerPop(); return; }
+  if (S.mode === "names") {
+    if (S.names.has(hit.n.key)) S.names.delete(hit.n.key); else S.names.add(hit.n.key);
+    saveScoreData(); renderMarks();
+  } else {
+    if (S.popKey === hit.n.key) closeFingerPop(); else openFingerPop(hit);
+  }
+});
+
+ui.clearNames.onclick = () => {
+  if (!S.names.size) { toast("Non ci sono nomi da cancellare"); return; }
+  closeSheet();
+  confirmModal("Cancellare i nomi?", "Tolgo tutti i nomi delle note mostrati in questo brano.", () => {
+    S.names.clear(); saveScoreData(); renderMarks(); toast("Nomi cancellati");
+  });
+};
+ui.clearFingers.onclick = () => {
+  if (!Object.keys(S.fingers).length) { toast("Non c'è diteggiatura da cancellare"); return; }
+  closeSheet();
+  confirmModal("Cancellare la diteggiatura?", "Tolgo tutte le dita segnate in questo brano. Non si può annullare.", () => {
+    S.fingers = {}; saveScoreData(); renderMarks(); toast("Diteggiatura cancellata");
+  });
+};
 
 // =====================================================================
 // APERTURA FILE
@@ -651,14 +986,23 @@ async function loadScore(content, fileName, remember) {
     if (!S.steps.length) throw new Error("lo spartito non contiene note");
     S.osmd.cursor.show();
     S.loaded = true;
+    S.scoreId = scoreIdOf(content);
+    const data = Store.get("score_" + S.scoreId, null);
+    S.names = new Set(data && data.names || []);
+    S.fingers = (data && data.fingers) || {};
+    setMode(null);
+    indexNotes(); renderMarks();
+    ui.tools.classList.add("show");
     const title = (S.osmd.Sheet.TitleString || "").trim() || fileName.replace(/\.[^.]+$/, "");
     ui.title.textContent = title;
     ui.player.classList.add("show");
     ui.openBtn.style.display = "";
     ui.zoomLabel.textContent = Math.round(S.zoom * 100) + "%";
     ui.saveXmlBtn.style.display = S.converted ? "block" : "none";
+    if (data && data.speed) setSpeed(data.speed, false);
     updatePosition(); updateSpeedLabel();
     window.scrollTo(0, 0);
+    if (!data || !data.speed) setTimeout(chooseSpeed, 250);   // prima apertura: scegli la velocità
     if (remember) {
       if (!Store.set("last", { title, content })) Store.del("last");
     }
@@ -668,6 +1012,7 @@ async function loadScore(content, fileName, remember) {
     S.loaded = false;
     ui.score.style.display = "none";
     ui.player.classList.remove("show");
+    ui.tools.classList.remove("show");
     ui.welcome.style.display = "";
     showModal("Spartito non leggibile",
       "Non riesco a leggere questo file (" + esc(err.message || String(err)) + ").<br><br>" +
@@ -1035,9 +1380,15 @@ function schedule() {
   while (S.schedIdx < S.steps.length && S.steps[S.schedIdx].base < horizon) {
     const st = S.steps[S.schedIdx];
     const when = Math.max(Sound.ctx.currentTime, baseToCtx(st.base));
+    const top = {};
+    for (const n of st.notes) top[n.staff] = Math.max(top[n.staff] ?? -1, n.midi);
     for (const n of st.notes) {
       if (S.hands !== "all" && n.staff >= 0 && String(n.staff) !== S.hands) continue;
-      Sound.note(n.midi, when, n.dur / S.speed * 0.97);
+      let vel = n.staff === 1 ? 0.5 : 0.66;
+      if (n.midi === top[n.staff] && n.staff !== 1) vel += 0.07;   // la melodia emerge
+      if (st.newMeasure) vel += 0.05;                               // primo tempo
+      vel += (Math.random() - 0.5) * 0.04;                          // piccola variazione umana
+      Sound.note(n.midi, when, n.dur / S.speed * 0.97, Math.min(0.9, vel));
     }
     S.schedIdx++;
   }
@@ -1080,8 +1431,10 @@ function stop() {
 
 function finished() { pause(); S.idx = S.steps.length - 1; toast("Fine del brano"); }
 
+const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.87l10.4-6.5a1 1 0 0 0 0-1.74L9.5 4.63A1 1 0 0 0 8 5.5z"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>';
 function setPlayIcon() {
-  ui.playBtn.innerHTML = S.playing ? "&#10074;&#10074;" : "&#9654;";
+  ui.playBtn.innerHTML = S.playing ? ICON_PAUSE : ICON_PLAY;
   ui.playBtn.setAttribute("aria-label", S.playing ? "Pausa" : "Suona");
 }
 
@@ -1098,15 +1451,15 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) pause
 // IMPOSTAZIONI
 // =====================================================================
 function openSheet() { ui.backdrop.classList.add("show"); ui.sheet.classList.add("show"); }
-function closeSheet() { ui.backdrop.classList.remove("show"); ui.sheet.classList.remove("show"); }
+function closeSheet() {
+  ui.backdrop.classList.remove("show"); ui.sheet.classList.remove("show"); ui.speedSheet.classList.remove("show");
+}
 ui.settingsBtn.onclick = openSheet;
 ui.backdrop.onclick = closeSheet;
 
-ui.speed.oninput = () => {
-  const s = ui.speed.value / 100;
-  if (S.playing) { S.anchorBase = nowBase(); S.anchorCtx = Sound.ctx.currentTime; }
-  S.speed = s; updateSpeedLabel(); Store.set("speed", ui.speed.value);
-};
+ui.slowerBtn.onclick = () => setSpeed(S.speed - 0.05);
+ui.fasterBtn.onclick = () => setSpeed(S.speed + 0.05);
+ui.speedOut.onclick = () => chooseSpeed();
 ui.volume.oninput = () => { Sound.setVolume(); Store.set("volume", ui.volume.value); };
 ui.metro.onchange = () => { S.metronome = ui.metro.checked; Store.set("metro", S.metronome); };
 function setHands(v) {
@@ -1137,11 +1490,11 @@ window.addEventListener("resize", () => {
 });
 
 // Valori salvati
-ui.speed.value = Store.get("speed", 100); S.speed = ui.speed.value / 100;
 ui.volume.value = Store.get("volume", 70);
 S.metronome = ui.metro.checked = !!Store.get("metro", false);
 S.zoom = Store.get("zoom", defaultZoom());
 updateSpeedLabel();
+setPlayIcon();
 </script>
 </body>
 </html>
