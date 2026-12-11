@@ -54,11 +54,16 @@
            border-radius: var(--radius); padding: 6px 0; display: none; overflow: hidden; box-shadow: var(--shadow); }
   #score.tapping { cursor: pointer; }
   #marks { position: absolute; inset: 0; pointer-events: none; }
+  #marks svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .mk-name, .mk-finger { pointer-events: auto; touch-action: none; cursor: grab; user-select: none;
+                         -webkit-user-select: none; }
+  .mk-name.drag, .mk-finger.drag { cursor: grabbing; box-shadow: 0 4px 14px rgba(46,50,54,.25);
+                                   outline: 2px solid var(--accent); z-index: 5; }
   .mk-name { position: absolute; transform: translate(-100%, -50%); background: rgba(233,238,243,.93);
              color: var(--accent-ink); border: 1px solid #c9d5e1; border-radius: 6px;
              font-size: 11px; font-weight: 600; line-height: 1; padding: .18em .32em; white-space: nowrap; }
   .mk-finger { position: absolute; transform: translate(-50%, -50%); min-width: 15px; text-align: center;
-               background: var(--surface); color: var(--ink); border-radius: 5px;
+               background: rgba(255,253,248,.92); color: var(--ink); border-radius: 5px;
                font: 700 13px/1 Georgia, "Times New Roman", serif; padding: 1px 2px; }
 
   #welcome { max-width: 540px; margin: 5vh auto 0; text-align: center; padding: 0 4px; }
@@ -299,6 +304,7 @@
       <button class="secondary" id="clearNames">Cancella i nomi</button>
       <button class="secondary" id="clearFingers">Cancella le dita</button>
     </div>
+    <button class="secondary" id="resetPos">Rimetti nomi e dita al posto iniziale</button>
   </div>
   <div class="setting">
     <button class="secondary" id="openBtn3" style="margin-top:0">Apri un altro spartito</button>
@@ -376,7 +382,7 @@ const S = {
   anchorCtx: 0, anchorBase: 0, schedIdx: 0, clickIdx: 0,
   timer: null, raf: null, voices: new Set(), wakeLock: null,
   renderedWidth: 0, converted: null,
-  scoreId: null, notes: [], names: new Set(), fingers: {}, mode: null, popKey: null,
+  scoreId: null, notes: [], names: new Set(), fingers: {}, offsets: {}, mode: null, popKey: null,
 };
 
 // =====================================================================
@@ -748,7 +754,7 @@ function scoreIdOf(text) {
 }
 function saveScoreData() {
   if (!S.scoreId) return;
-  Store.set("score_" + S.scoreId, { speed: S.speed, names: [...S.names], fingers: S.fingers });
+  Store.set("score_" + S.scoreId, { speed: S.speed, names: [...S.names], fingers: S.fingers, offsets: S.offsets });
 }
 
 const NOTE_IT = { 0: "Do", 2: "Re", 4: "Mi", 5: "Fa", 7: "Sol", 9: "La", 11: "Si" };
@@ -793,6 +799,47 @@ function notePos(n) {
   return { x: sr.left - box.left + a.x * 10 * k, y: sr.top - box.top + a.y * 10 * k, k };
 }
 
+// Crea un'etichetta (nome o dito) nella posizione automatica, poi applica lo spostamento
+// scelto dall'utente (salvato in "unità di spartito", così segue lo zoom).
+function placeMark(cls, text, kind, it, x, y, font) {
+  const el = document.createElement("div");
+  el.className = cls;
+  el.textContent = text;
+  el.style.fontSize = font + "px";
+  const off = S.offsets[kind + "|" + it.n.key] || [0, 0];
+  const k = it.pos.k;
+  el._mk = { kind, key: it.n.key, baseX: x, baseY: y, k, head: { x: it.pos.x, y: it.pos.y } };
+  el.style.left = (x + off[0] * k) + "px";
+  el.style.top = (y + off[1] * k) + "px";
+  ui.marks.appendChild(el);
+  return el;
+}
+
+// Linea sottile tra un'etichetta spostata e la sua nota
+function drawLinks() {
+  let svg = ui.marks.querySelector("svg");
+  if (!svg) {
+    svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    ui.marks.prepend(svg);
+  }
+  svg.innerHTML = "";
+  for (const el of ui.marks.querySelectorAll(".mk-name, .mk-finger")) {
+    const m = el._mk;
+    const off = S.offsets[m.kind + "|" + m.key];
+    if (!off) continue;
+    const cx = el.offsetLeft - (m.kind === "n" ? el.offsetWidth / 2 : 0);
+    const cy = el.offsetTop;
+    const dist = Math.hypot(cx - m.head.x, cy - m.head.y);
+    if (dist < 18 * Math.max(0.6, m.k)) continue;
+    const ln = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    ln.setAttribute("x1", m.head.x); ln.setAttribute("y1", m.head.y);
+    ln.setAttribute("x2", cx); ln.setAttribute("y2", cy);
+    ln.setAttribute("stroke", "#8ea3b8"); ln.setAttribute("stroke-width", "1");
+    ln.setAttribute("stroke-dasharray", "3 2");
+    svg.appendChild(ln);
+  }
+}
+
 function renderMarks() {
   ui.marks.innerHTML = "";
   if (!S.loaded || !S.notes.length) return;
@@ -815,13 +862,7 @@ function renderMarks() {
     for (const it of named) {
       col = (it.pos.y - lastY < nameFont + 3) ? col + 1 : 0;
       lastY = it.pos.y;
-      const el = document.createElement("div");
-      el.className = "mk-name";
-      el.textContent = it.n.name;
-      el.style.fontSize = nameFont + "px";
-      el.style.left = (it.pos.x - 8 * k - 2 - col * (nameFont * 2.6 + 4)) + "px";
-      el.style.top = it.pos.y + "px";
-      ui.marks.appendChild(el);
+      placeMark("mk-name", it.n.name, "n", it, it.pos.x - 8 * k - 2 - col * (nameFont * 2.6 + 4), it.pos.y, nameFont);
     }
     // Dita: sopra per la mano destra, sotto per la sinistra, impilate come negli spartiti stampati
     for (const staff of [0, 1, -1]) {
@@ -831,17 +872,69 @@ function renderMarks() {
       fg.sort((a, b) => below ? a.pos.y - b.pos.y : b.pos.y - a.pos.y);   // dal più vicino al più lontano
       const edge = below ? Math.max(...fg.map(i => i.pos.y)) : Math.min(...fg.map(i => i.pos.y));
       fg.forEach((it, i) => {
-        const el = document.createElement("div");
-        el.className = "mk-finger";
-        el.textContent = it.finger;
-        el.style.fontSize = fingerFont + "px";
-        el.style.left = it.pos.x + "px";
-        el.style.top = (edge + (below ? 1 : -1) * (fingerFont + 4 + i * (fingerFont + 2))) + "px";
-        ui.marks.appendChild(el);
+        placeMark("mk-finger", String(it.finger), "f", it, it.pos.x,
+                  edge + (below ? 1 : -1) * (fingerFont + 4 + i * (fingerFont + 2)), fingerFont);
       });
     }
   }
+  drawLinks();
 }
+
+// ---------- Trascinamento delle etichette ----------
+let drag = null;
+ui.marks.addEventListener("pointerdown", (e) => {
+  const el = e.target.closest(".mk-name, .mk-finger");
+  if (!el || !el._mk) return;
+  e.preventDefault(); e.stopPropagation();
+  closeFingerPop();
+  el.setPointerCapture(e.pointerId);
+  drag = { el, id: e.pointerId, sx: e.clientX, sy: e.clientY, left: el.offsetLeft, top: el.offsetTop, moved: false };
+});
+ui.marks.addEventListener("pointermove", (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  drag.moved = true;
+  drag.el.classList.add("drag");
+  drag.el.style.left = (drag.left + dx) + "px";
+  drag.el.style.top = (drag.top + dy) + "px";
+});
+function endDrag(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const { el, moved } = drag;
+  drag = null;
+  el.classList.remove("drag");
+  const m = el._mk;
+  if (moved) {
+    // salvo lo spostamento rispetto alla posizione automatica, in unità di spartito
+    S.offsets[m.kind + "|" + m.key] = [(el.offsetLeft - m.baseX) / m.k, (el.offsetTop - m.baseY) / m.k];
+    saveScoreData();
+    drawLinks();
+    return;
+  }
+  // Tocco senza spostamento. Se sotto il dito c'è la testa di una nota (l'etichetta la copre),
+  // vale come tocco su quella nota; altrimenti vale per la nota dell'etichetta.
+  if (!S.mode) return;
+  const under = nearestNote(e.clientX, e.clientY);
+  if (under) {
+    const box = ui.score.getBoundingClientRect();
+    const d = Math.hypot(under.p.x - (e.clientX - box.left), under.p.y - (e.clientY - box.top));
+    if (d <= 9 * Math.max(0.7, under.p.k) && under.n.key !== m.key) { tapNote(under); return; }
+  }
+  const n = S.notes.find(x => x.key === m.key);
+  if (!n) return;
+  if (S.mode === "names" && m.kind === "n") {
+    S.names.delete(m.key); delete S.offsets["n|" + m.key];
+    saveScoreData(); renderMarks();
+  } else if (S.mode === "fingers") {
+    openFingerPop({ n, p: notePos(n) });
+  } else {
+    tapNote({ n, p: notePos(n) });
+  }
+}
+ui.marks.addEventListener("pointerup", endDrag);
+ui.marks.addEventListener("pointercancel", endDrag);
+ui.marks.addEventListener("click", (e) => { if (e.target.closest(".mk-name, .mk-finger")) e.stopPropagation(); });
 
 function nearestNote(clientX, clientY) {
   const box = ui.score.getBoundingClientRect();
@@ -858,8 +951,8 @@ function nearestNote(clientX, clientY) {
   return best && bestD <= limit * limit ? best : null;
 }
 
-const HINTS = { names: "Tocca una nota per vederne il nome; ritoccala per nasconderlo.",
-                fingers: "Tocca una nota e scegli il dito." };
+const HINTS = { names: "Tocca una nota per il nome, ritoccala per toglierlo. Trascina il nome per spostarlo.",
+                fingers: "Tocca una nota e scegli il dito. Trascina il numero per spostarlo." };
 function setMode(m) {
   S.mode = m;
   ui.namesMode.classList.toggle("on", m === "names");
@@ -887,7 +980,7 @@ ui.fingerPop.onclick = (e) => {
   const b = e.target.closest("button");
   if (!b || !S.popKey) return;
   const f = Number(b.dataset.f);
-  if (f) S.fingers[S.popKey] = f; else delete S.fingers[S.popKey];
+  if (f) S.fingers[S.popKey] = f; else { delete S.fingers[S.popKey]; delete S.offsets["f|" + S.popKey]; }
   saveScoreData(); renderMarks(); closeFingerPop();
 };
 
@@ -896,26 +989,38 @@ ui.score.addEventListener("click", (e) => {
   if (e.target.closest("#fingerPop")) return;
   const hit = nearestNote(e.clientX, e.clientY);
   if (!hit) { closeFingerPop(); return; }
+  tapNote(hit);
+});
+function tapNote(hit) {
   if (S.mode === "names") {
-    if (S.names.has(hit.n.key)) S.names.delete(hit.n.key); else S.names.add(hit.n.key);
+    if (S.names.has(hit.n.key)) { S.names.delete(hit.n.key); delete S.offsets["n|" + hit.n.key]; }
+    else S.names.add(hit.n.key);
     saveScoreData(); renderMarks();
-  } else {
+  } else if (S.mode === "fingers") {
     if (S.popKey === hit.n.key) closeFingerPop(); else openFingerPop(hit);
   }
-});
+}
 
+$("resetPos").onclick = () => {
+  if (!Object.keys(S.offsets).length) { toast("Nessuna etichetta è stata spostata"); return; }
+  S.offsets = {}; saveScoreData(); renderMarks(); closeSheet(); toast("Posizioni ripristinate");
+};
 ui.clearNames.onclick = () => {
   if (!S.names.size) { toast("Non ci sono nomi da cancellare"); return; }
   closeSheet();
   confirmModal("Cancellare i nomi?", "Tolgo tutti i nomi delle note mostrati in questo brano.", () => {
-    S.names.clear(); saveScoreData(); renderMarks(); toast("Nomi cancellati");
+    S.names.clear();
+    for (const k of Object.keys(S.offsets)) if (k.startsWith("n|")) delete S.offsets[k];
+    saveScoreData(); renderMarks(); toast("Nomi cancellati");
   });
 };
 ui.clearFingers.onclick = () => {
   if (!Object.keys(S.fingers).length) { toast("Non c'è diteggiatura da cancellare"); return; }
   closeSheet();
   confirmModal("Cancellare la diteggiatura?", "Tolgo tutte le dita segnate in questo brano. Non si può annullare.", () => {
-    S.fingers = {}; saveScoreData(); renderMarks(); toast("Diteggiatura cancellata");
+    S.fingers = {};
+    for (const k of Object.keys(S.offsets)) if (k.startsWith("f|")) delete S.offsets[k];
+    saveScoreData(); renderMarks(); toast("Diteggiatura cancellata");
   });
 };
 
@@ -990,6 +1095,7 @@ async function loadScore(content, fileName, remember) {
     const data = Store.get("score_" + S.scoreId, null);
     S.names = new Set(data && data.names || []);
     S.fingers = (data && data.fingers) || {};
+    S.offsets = (data && data.offsets) || {};
     setMode(null);
     indexNotes(); renderMarks();
     ui.tools.classList.add("show");
