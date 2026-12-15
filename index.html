@@ -311,7 +311,8 @@
   </div>
   <div class="setting">
     <button class="secondary" id="openBtn3" style="margin-top:0">Apri un altro spartito</button>
-    <button class="secondary" id="saveXmlBtn" style="display:none">Salva lo spartito letto (MusicXML)</button>
+    <button class="secondary" id="saveXmlBtn" style="display:none">Salva il brano per un altro dispositivo</button>
+    <div class="hint" id="saveHint" style="display:none;font-size:13px;color:#6b6f73;margin-top:6px">Il file contiene anche nomi, dita e velocità. Sull'altro dispositivo aprilo con «Apri uno spartito».</div>
     <div class="links">
       <button class="link" id="helpBtn2">Consigli</button>
       <button class="link" id="infoBtn2">Informazioni</button>
@@ -370,7 +371,7 @@ const ui = {
   modal: $("modal"), modalTitle: $("modalTitle"), modalBody: $("modalBody"),
   modalOk: $("modalOk"), toast: $("toast"),
   cameraBtn: $("cameraBtn"), cameraInput: $("cameraInput"), infoBtn: $("infoBtn"), infoBtn2: $("infoBtn2"),
-  saveXmlBtn: $("saveXmlBtn"), convert: $("convert"), convStage: $("convStage"), convBar: $("convBar"),
+  saveXmlBtn: $("saveXmlBtn"), saveHint: $("saveHint"), convert: $("convert"), convStage: $("convStage"), convBar: $("convBar"),
   convDetail: $("convDetail"), convCancel: $("convCancel"),
   tools: $("tools"), namesMode: $("namesMode"), fingerMode: $("fingerMode"), toolHint: $("toolHint"),
   osmdBox: $("osmd"), marks: $("marks"), fingerPop: $("fingerPop"), speedSheet: $("speedSheet"),
@@ -384,7 +385,7 @@ const S = {
   speed: 1, zoom: 1, hands: "all", metronome: false,
   anchorCtx: 0, anchorBase: 0, schedIdx: 0, clickIdx: 0,
   timer: null, raf: null, voices: new Set(), wakeLock: null,
-  renderedWidth: 0, converted: null,
+  renderedWidth: 0, converted: null, current: null,
   scoreId: null, notes: [], names: new Set(), fingers: {}, offsets: {}, mode: null, popKey: null,
 };
 
@@ -757,7 +758,54 @@ function scoreIdOf(text) {
 }
 function saveScoreData() {
   if (!S.scoreId) return;
-  Store.set("score_" + S.scoreId, { speed: S.speed, names: [...S.names], fingers: S.fingers, offsets: S.offsets });
+  Store.set("score_" + S.scoreId, { speed: S.speed, names: [...S.names], fingers: S.fingers, offsets: S.offsets, t: Date.now() });
+}
+
+// Annotazioni dentro il file salvato: un commento in fondo al MusicXML (gli altri programmi lo ignorano)
+const ANN_RE = /\s*<!-- PianoScroll-annotazioni: ([A-Za-z0-9+\/=]+) -->\s*$/;
+function splitAnnotations(content) {
+  const m = typeof content === "string" && content.match(ANN_RE);
+  if (!m) return { content, ann: null };
+  let ann = null;
+  try { ann = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1]), c => c.charCodeAt(0)))); } catch (e) { ann = null; }
+  return { content: content.slice(0, m.index) + "\n", ann };
+}
+function withAnnotations(xml, ann) {
+  const bytes = new TextEncoder().encode(JSON.stringify(ann));
+  return xml.replace(ANN_RE, "").replace(/\s*$/, "") + "\n<!-- PianoScroll-annotazioni: " + btoa(bytesToBinaryString(bytes)) + " -->\n";
+}
+
+// Da .mxl (zip) al testo MusicXML, senza librerie: legge l'indice dello zip e decomprime il file principale
+async function mxlToXml(bin) {
+  const b = Uint8Array.from(bin, c => c.charCodeAt(0)), dv = new DataView(b.buffer);
+  let eocd = -1;
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 65600); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error("zip");
+  const n = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const files = {};
+  for (let k = 0; k < n; k++) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
+    const off = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(b.subarray(p + 46, p + 46 + nl));
+    files[name] = { method, csize, off };
+    p += 46 + nl + xl + cl;
+  }
+  async function read(name) {
+    const f = files[name]; if (!f) return null;
+    const start = f.off + 30 + dv.getUint16(f.off + 26, true) + dv.getUint16(f.off + 28, true);
+    const data = b.subarray(start, start + f.csize);
+    if (f.method === 0) return new TextDecoder().decode(data);
+    const out = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return await new Response(out).text();
+  }
+  const container = await read("META-INF/container.xml");
+  let main = container && (container.match(/full-path="([^"]+)"/) || [])[1];
+  if (!main) main = Object.keys(files).find(f => !f.startsWith("META-INF") && /\.(musicxml|xml)$/i.test(f));
+  const xml = main && await read(main);
+  if (!xml || !xml.includes("<score-")) throw new Error("mxl");
+  return xml;
 }
 
 const NOTE_IT = { 0: "Do", 2: "Re", 4: "Mi", 5: "Fa", 7: "Sol", 9: "La", 11: "Si" };
@@ -1086,6 +1134,8 @@ async function loadScore(content, fileName, remember) {
   ui.welcome.style.display = "none";
   ui.score.style.display = "block";
   try {
+    const split = splitAnnotations(content);
+    content = split.content;
     await S.osmd.load(content);
     S.osmd.Zoom = S.zoom;
     S.osmd.render();
@@ -1095,7 +1145,12 @@ async function loadScore(content, fileName, remember) {
     S.osmd.cursor.show();
     S.loaded = true;
     S.scoreId = scoreIdOf(content);
-    const data = Store.get("score_" + S.scoreId, null);
+    let data = Store.get("score_" + S.scoreId, null);
+    const ann = split.ann;
+    if (ann && (!data || !data.t || (ann.t || 0) > data.t)) {   // il file porta annotazioni più recenti
+      data = { speed: ann.speed, names: ann.names || [], fingers: ann.fingers || {}, offsets: ann.offsets || {}, t: ann.t || Date.now() };
+      Store.set("score_" + S.scoreId, data);
+    }
     S.names = new Set(data && data.names || []);
     S.fingers = (data && data.fingers) || {};
     S.offsets = (data && data.offsets) || {};
@@ -1107,7 +1162,9 @@ async function loadScore(content, fileName, remember) {
     ui.player.classList.add("show");
     ui.openBtn.style.display = "";
     ui.zoomLabel.textContent = Math.round(S.zoom * 100) + "%";
-    ui.saveXmlBtn.style.display = S.converted ? "block" : "none";
+    S.current = { content, name: title };
+    ui.saveXmlBtn.style.display = "block";
+    ui.saveHint.style.display = "block";
     if (data && data.speed) setSpeed(data.speed, false);
     updatePosition(); updateSpeedLabel();
     window.scrollTo(0, 0);
@@ -1118,7 +1175,8 @@ async function loadScore(content, fileName, remember) {
     Sound.load();   // scarica subito i suoni del pianoforte
   } catch (err) {
     console.error(err);
-    S.loaded = false;
+    S.loaded = false; S.current = null;
+    ui.saveXmlBtn.style.display = "none"; ui.saveHint.style.display = "none";
     ui.score.style.display = "none";
     ui.player.classList.remove("show");
     ui.tools.classList.remove("show");
@@ -1377,12 +1435,28 @@ async function convertScore(src) {
   }
 }
 
-ui.saveXmlBtn.onclick = () => {
-  if (!S.converted) return;
-  const blob = new Blob([S.converted.xml], { type: "application/vnd.recordare.musicxml+xml" });
+ui.saveXmlBtn.onclick = async () => {
+  if (!S.current) return;
+  let xml = S.current.content;
+  const isZip = xml.charCodeAt(0) === 0x50 && xml.charCodeAt(1) === 0x4b;
+  if (isZip) {
+    try { xml = await mxlToXml(xml); }
+    catch (e) { console.warn(e); xml = null; }
+  }
+  let blob, ext;
+  if (xml) {
+    const ann = { app: "PianoScroll", v: 1, speed: S.speed, names: [...S.names], fingers: S.fingers, offsets: S.offsets, t: Date.now() };
+    blob = new Blob([withAnnotations(xml, ann)], { type: "application/vnd.recordare.musicxml+xml" });
+    ext = ".musicxml";
+  } else {   // .mxl che non riesco ad aprire: salvo l'originale, senza annotazioni
+    blob = new Blob([Uint8Array.from(S.current.content, c => c.charCodeAt(0))], { type: "application/vnd.recordare.musicxml" });
+    ext = ".mxl";
+    toast("Salvato lo spartito, ma senza nomi e dita", 4000);
+  }
+  const safe = (S.current.name || "spartito").replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim() || "spartito";
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = (S.converted.name || "spartito") + ".musicxml";
+  a.download = safe + ext;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   closeSheet();
