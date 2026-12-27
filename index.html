@@ -204,6 +204,22 @@
            padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 95; opacity: 0;
            transition: opacity .25s; pointer-events: none; width: max-content; max-width: 90vw; text-align: center; }
   #toast.show { opacity: 1; }
+
+  /* ---------- Tastiera con le mani ---------- */
+  :root { --playerH: 84px; --kbH: clamp(140px, 31vh, 300px); }
+  #piano { position: fixed; left: 0; right: 0; bottom: var(--playerH); height: var(--kbH); z-index: 39;
+           display: none; background: #ece6da; border-top: 1px solid #d9d1c2;
+           box-shadow: 0 -6px 18px rgba(46,50,54,.07); }
+  html.kb #piano { display: block; }
+  #pianoCanvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
+  #pianoHide { position: absolute; right: 8px; bottom: 8px; width: 34px; height: 34px; border-radius: 50%;
+               border: 1px solid var(--line); background: rgba(255,253,248,.92); color: var(--muted);
+               display: grid; place-items: center; box-shadow: var(--shadow); }
+  #pianoHide svg { width: 16px; height: 16px; }
+  html.kb main { padding-bottom: calc(var(--playerH) + var(--kbH) + 30px); }
+  html.kb { scroll-padding-bottom: calc(var(--playerH) + var(--kbH)); }
+  html.kb #toast { bottom: calc(var(--playerH) + var(--kbH) + 14px); }
+  @media (max-height: 520px) { :root { --kbH: 112px; } }
 </style>
 </head>
 <body>
@@ -220,6 +236,7 @@
   <div id="tools">
     <button class="chip" id="namesMode"><span class="dot"></span>Nomi note</button>
     <button class="chip" id="fingerMode"><span class="dot"></span>Diteggiatura</button>
+    <button class="chip" id="pianoMode" style="display:none"><span class="dot"></span>Mani</button>
     <span id="toolHint"></span>
   </div>
 </header>
@@ -250,6 +267,11 @@
     </div>
   </div>
 </main>
+
+<div id="piano" aria-label="Tastiera con le mani che suonano">
+  <canvas id="pianoCanvas"></canvas>
+  <button id="pianoHide" aria-label="Nascondi la tastiera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+</div>
 
 <div id="player">
   <div class="player-row">
@@ -371,7 +393,7 @@ const ui = {
   modal: $("modal"), modalTitle: $("modalTitle"), modalBody: $("modalBody"),
   modalOk: $("modalOk"), toast: $("toast"),
   cameraBtn: $("cameraBtn"), cameraInput: $("cameraInput"), infoBtn: $("infoBtn"), infoBtn2: $("infoBtn2"),
-  saveXmlBtn: $("saveXmlBtn"), saveHint: $("saveHint"), convert: $("convert"), convStage: $("convStage"), convBar: $("convBar"),
+  saveXmlBtn: $("saveXmlBtn"), pianoMode: $("pianoMode"), saveHint: $("saveHint"), convert: $("convert"), convStage: $("convStage"), convBar: $("convBar"),
   convDetail: $("convDetail"), convCancel: $("convCancel"),
   tools: $("tools"), namesMode: $("namesMode"), fingerMode: $("fingerMode"), toolHint: $("toolHint"),
   osmdBox: $("osmd"), marks: $("marks"), fingerPop: $("fingerPop"), speedSheet: $("speedSheet"),
@@ -439,6 +461,10 @@ function showHelp() {
     "<li>Più pagine: scegli più foto insieme, nell'ordine giusto.</li></ul>" +
     "<b>MusicXML</b> (.mxl, .musicxml, .xml)<ul>" +
     "<li>È il formato più preciso: si apre subito, senza lettura. Su <b>musescore.com</b>, con un account gratuito, si possono scaricare in MusicXML gli spartiti di pubblico dominio.</li></ul>" +
+    "<b>Tastiera con le mani</b><ul>" +
+    "<li>Sotto lo spartito vedi le due mani sulla tastiera: il dito che deve suonare diventa <b>rosso</b> e il tasto si colora (blu la destra, verde la sinistra).</li>" +
+    "<li>Le dita sono <b>suggerite dall'app</b>: sono una proposta, non quella di un insegnante. Se vuoi un dito diverso, usa «Diteggiatura» e tocca la nota: il tuo dito vale sempre.</li>" +
+    "<li>Per nasconderla tocca la freccia in basso a destra della tastiera; per farla tornare tocca «Mani».</li></ul>" +
     "La lettura automatica può sbagliare qualche nota: confronta sempre con lo spartito originale.");
 }
 function showInfo() {
@@ -661,7 +687,15 @@ function buildTimeline() {
         else if (typeof n.halfTone === "number") midi = n.halfTone + 12;
         if (midi === null || midi < 21 || midi > 108) continue;
         const st = n.ParentStaffEntry && n.ParentStaffEntry.ParentStaff;
-        notes.push({ midi, dur: durW * 240 / bpm, staff: st ? staves.indexOf(st) : -1 });
+        let key = null, pf = 0;
+        try {
+          const sse = ve.ParentSourceStaffEntry, mm = sse.VerticalContainerParent.ParentMeasure;
+          key = [mm.measureListIndex, staves.indexOf(sse.ParentStaff), ve.ParentVoice ? ve.ParentVoice.VoiceId : 0,
+                 ve.Timestamp.RealValue.toFixed(4), n.halfTone].join("|");
+        } catch (e) { key = null; }
+        try { pf = n.Fingering ? parseInt(String(n.Fingering.value), 10) : 0; } catch (e) { pf = 0; }
+        if (!(pf >= 1 && pf <= 5)) pf = 0;
+        notes.push({ midi, dur: durW * 240 / bpm, staff: st ? staves.indexOf(st) : -1, key, pf });
       }
     }
     steps.push({ base, ts, bpm, notes, measure: m ? m.MeasureNumber : null,
@@ -671,6 +705,16 @@ function buildTimeline() {
     cursor.next();
   }
   cursor.reset();
+
+  // Mano: rigo superiore = destra, gli altri = sinistra. Con un solo rigo decide l'altezza media.
+  const all = steps.flatMap(s => s.notes);
+  const mids = all.map(n => n.midi).sort((a, b) => a - b);
+  const median = mids.length ? mids[mids.length >> 1] : 60;
+  for (const n of all) {
+    if (staves.length >= 2 && n.staff >= 0) n.hand = n.staff === 0 ? "R" : "L";
+    else if (staves.length >= 2) n.hand = n.midi >= 60 ? "R" : "L";
+    else n.hand = median < 55 ? "L" : "R";
+  }
 
   let endBase = steps.length ? prevBase + prevMinDur * 240 / prevBpm : 0;
   for (const s of steps) for (const n of s.notes) endBase = Math.max(endBase, s.base + n.dur);
@@ -1003,7 +1047,7 @@ function nearestNote(clientX, clientY) {
 }
 
 const HINTS = { names: "Tocca una nota per il nome, ritoccala per toglierlo. Trascina il nome per spostarlo.",
-                fingers: "Tocca una nota e scegli il dito. Trascina il numero per spostarlo." };
+                fingers: "Tocca una nota e scegli il dito: anche la tastiera userà il tuo. Trascina il numero per spostarlo." };
 function setMode(m) {
   S.mode = m;
   ui.namesMode.classList.toggle("on", m === "names");
@@ -1033,6 +1077,7 @@ ui.fingerPop.onclick = (e) => {
   const f = Number(b.dataset.f);
   if (f) S.fingers[S.popKey] = f; else { delete S.fingers[S.popKey]; delete S.offsets["f|" + S.popKey]; }
   saveScoreData(); renderMarks(); closeFingerPop();
+  Fingering.compute(); Piano.draw();
 };
 
 ui.score.addEventListener("click", (e) => {
@@ -1072,7 +1117,440 @@ ui.clearFingers.onclick = () => {
     S.fingers = {};
     for (const k of Object.keys(S.offsets)) if (k.startsWith("f|")) delete S.offsets[k];
     saveScoreData(); renderMarks(); toast("Diteggiatura cancellata");
+    Fingering.compute(); Piano.draw();
   });
+};
+
+// =====================================================================
+// DITEGGIATURA AUTOMATICA
+// =====================================================================
+// Per ogni mano cerco la sequenza di dita più comoda (programmazione dinamica): ogni scelta ha
+// un costo (mano troppo aperta o troppo chiusa, passaggio del pollice, pollice su un tasto nero,
+// dito che dovrebbe lasciare una nota ancora tenuta…). Le dita scelte dall'utente, o scritte
+// nello spartito, sono fisse: l'app adatta le altre intorno a quelle.
+// Distanze in semitoni per la mano destra, dal dito più basso al più alto:
+// [minima possibile, minima comoda, minima rilassata, massima rilassata, massima comoda, massima possibile]
+const SPAN = {
+  12: [-5, -3, 1, 5, 8, 10], 13: [-4, -2, 3, 7, 10, 12], 14: [-3, -1, 5, 9, 12, 14], 15: [-1, 1, 7, 10, 13, 15],
+  23: [1, 1, 1, 2, 3, 5], 24: [1, 1, 3, 4, 5, 7], 25: [2, 2, 5, 6, 8, 10],
+  34: [1, 1, 1, 2, 2, 4], 35: [1, 1, 3, 4, 5, 7], 45: [1, 1, 1, 2, 3, 5],
+};
+const isBlack = (m) => [1, 3, 6, 8, 10].includes(m % 12);
+const THUMB_OFF = [0, 2, 4, 5, 7];        // posizione "naturale" delle dita rispetto al pollice (semitoni)
+
+function spanCost(fa, ma, fb, mb, dir) {
+  if (fa === fb) return ma === mb ? 0 : 2.5 + 0.5 * Math.abs(mb - ma);   // stesso dito su un'altra nota: la mano deve spostarsi
+  let d = (mb - ma) * dir, lo = fa, hi = fb;                            // la sinistra è lo specchio della destra
+  if (fa > fb) { lo = fb; hi = fa; d = -d; }
+  const [minP, minC, minR, maxR, maxC, maxP] = SPAN[lo * 10 + hi];
+  let c = 0;
+  if (d < minC) c += 2 * (minC - d); else if (d > maxC) c += 2 * (d - maxC);
+  if (d < minR) c += minR - d; else if (d > maxR) c += d - maxR;
+  if (d < minP || d > maxP) c += 10;
+  if (lo === 1 && d < 0) c += 1;                                        // passaggio del pollice
+  return c;
+}
+
+const COMBOS = [[[]]];
+for (let k = 1; k <= 5; k++) {
+  COMBOS[k] = [];
+  (function rec(start, acc) {
+    if (acc.length === k) { COMBOS[k].push(acc.slice()); return; }
+    for (let f = start; f <= 5; f++) { acc.push(f); rec(f + 1, acc); acc.pop(); }
+  })(1, []);
+}
+
+const Fingering = {
+  hands: { R: [], L: [] },
+  maxDur: { R: 0, L: 0 },
+
+  compute() {
+    for (const h of ["R", "L"]) {
+      try { this.hands[h] = this.solve(h); }
+      catch (e) { console.warn("diteggiatura", e); this.hands[h] = []; }
+    }
+  },
+
+  // Eventi di una mano: per ogni momento in cui la mano attacca delle note, le note (senza doppioni)
+  events(h, dir) {
+    const out = [];
+    let maxDur = 0;
+    S.steps.forEach((st) => {
+      const groups = new Map();
+      for (const n of st.notes) {
+        if (n.hand !== h) continue;
+        n.finger = null; n.fsrc = null;
+        if (!groups.has(n.midi)) groups.set(n.midi, { midi: n.midi, dur: 0, objs: [], fixed: null, src: null });
+        const g = groups.get(n.midi);
+        g.objs.push(n); g.dur = Math.max(g.dur, n.dur);
+        const user = n.key ? Number(S.fingers[n.key]) : 0;
+        if (user >= 1 && user <= 5) { g.fixed = user; g.src = "user"; }
+        else if (!g.fixed && n.pf) { g.fixed = n.pf; g.src = "score"; }
+      }
+      if (!groups.size) return;
+      const notes = [...groups.values()].sort((a, b) => (a.midi - b.midi) * dir).slice(0, 5);
+      for (const g of notes) maxDur = Math.max(maxDur, g.dur);
+      out.push({ base: st.base, notes });
+    });
+    this.maxDur[h] = maxDur;
+    return out;
+  },
+
+  solve(h) {
+    const dir = h === "R" ? 1 : -1;
+    const E = this.events(h, dir);
+    if (!E.length) return E;
+    for (const ev of E) {
+      const k = ev.notes.length;
+      let cands = COMBOS[k].filter(c => ev.notes.every((g, i) => !g.fixed || g.fixed === c[i]));
+      if (!cands.length) cands = COMBOS[k];
+      ev.cands = cands;
+      ev.stat = cands.map(c => this.staticCost(ev, c, dir));
+      ev.anch = cands.map(c => ev.notes.reduce((s, g, i) => s + g.midi - dir * THUMB_OFF[c[i] - 1], 0) / k);
+    }
+    // Programmazione dinamica (Viterbi)
+    let cost = E[0].stat.slice();
+    const back = [E[0].cands.map(() => -1)];
+    for (let e = 1; e < E.length; e++) {
+      const A = E[e - 1], B = E[e];
+      const loose = (B.base - A.base) >= 0.9 || A.notes.every(g => A.base + g.dur < B.base - 0.12);
+      const held = A.notes.map(g => A.base + g.dur > B.base + 0.02);
+      const next = [], bk = [];
+      for (let j = 0; j < B.cands.length; j++) {
+        let best = Infinity, bi = 0;
+        for (let i = 0; i < A.cands.length; i++) {
+          const c = cost[i] + this.transCost(A, A.cands[i], A.anch[i], B, B.cands[j], B.anch[j], held, loose, dir);
+          if (c < best) { best = c; bi = i; }
+        }
+        next.push(best + B.stat[j]); bk.push(bi);
+      }
+      cost = next; back.push(bk);
+    }
+    let j = cost.indexOf(Math.min(...cost));
+    for (let e = E.length - 1; e >= 0; e--) {
+      const ev = E[e], c = ev.cands[j];
+      ev.notes.forEach((g, i) => {
+        g.finger = c[i]; g.src = g.fixed === c[i] ? g.src : "auto";
+        for (const n of g.objs) { n.finger = c[i]; n.fsrc = g.src; }
+      });
+      j = back[e][j];
+    }
+    this.poses(E, dir);
+    for (const ev of E) { delete ev.cands; delete ev.stat; delete ev.anch; }
+    return E;
+  },
+
+  staticCost(ev, c, dir) {
+    let s = 0;
+    const k = ev.notes.length;
+    for (let i = 0; i < k; i++) {
+      const f = c[i], m = ev.notes[i].midi;
+      if (isBlack(m)) { if (f === 1) s += k > 1 ? 1 : 2; else if (f === 5) s += 0.5; }
+      if (k === 1) s += f === 4 ? 0.6 : f === 5 ? 0.4 : 0;                  // anulare e mignolo sono più deboli
+      for (let j = i + 1; j < k; j++) s += spanCost(f, m, c[j], ev.notes[j].midi, dir);
+    }
+    return s;
+  },
+
+  transCost(A, ca, aa, B, cb, ab, held, loose, dir) {
+    let move;
+    if (A.notes.length === 1 && B.notes.length === 1) move = spanCost(ca[0], A.notes[0].midi, cb[0], B.notes[0].midi, dir);
+    else {
+      let s = 0, n = 0;
+      for (let i = 0; i < ca.length; i++) for (let j = 0; j < cb.length; j++) { s += spanCost(ca[i], A.notes[i].midi, cb[j], B.notes[j].midi, dir); n++; }
+      move = 0.3 * Math.abs(ab - aa) + 0.4 * s / n;
+    }
+    let hold = 0;
+    for (let i = 0; i < ca.length; i++) {
+      if (!held[i]) continue;
+      for (let j = 0; j < cb.length; j++) {
+        if (cb[j] === ca[i]) { if (B.notes[j].midi !== A.notes[i].midi) hold += 12; }
+        else hold += 0.5 * spanCost(ca[i], A.notes[i].midi, cb[j], B.notes[j].midi, dir);
+      }
+    }
+    return move * (loose ? 0.3 : 1) + hold;
+  },
+
+  // Posizione delle cinque dita in ogni evento (in "tasti bianchi"), comprese le note ancora tenute
+  poses(E, dir) {
+    let sounding = [];
+    for (const ev of E) {
+      sounding = sounding.filter(s => s.end > ev.base + 0.02);
+      const pins = new Map();
+      for (const s of sounding) if (!ev.notes.some(g => g.finger === s.f || g.midi === s.midi)) pins.set(s.f, keyX(s.midi));
+      for (const g of ev.notes) pins.set(g.finger, keyX(g.midi));
+      ev.pose = makePose(pins, dir);
+      ev.min = Math.min(...ev.pose.slice(1)) - 1.2; ev.max = Math.max(...ev.pose.slice(1)) + 1.2;
+      for (const g of ev.notes) sounding.push({ f: g.finger, midi: g.midi, end: ev.base + g.dur });
+    }
+  },
+};
+
+// Tastiera: posizione orizzontale del centro di un tasto, in larghezze di tasto bianco (La0 = 0)
+const WHITE_OF = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
+const PC_OF_WHITE = [0, 2, 4, 5, 7, 9, 11];
+function whiteIndex(m) { return Math.floor(m / 12) * 7 + WHITE_OF[m % 12] - 12; }
+function keyX(m) { return whiteIndex(m) + (isBlack(m) ? 1 : 0.5); }
+function whiteMidi(wi) { const v = wi + 12; return Math.floor(v / 7) * 12 + PC_OF_WHITE[v % 7]; }
+
+const TIP_OFF = [0, 1.15, 2.15, 3.1, 4.0];   // distanza naturale delle punte dal pollice
+function makePose(pins, dir) {
+  let a = 0, n = 0;
+  for (const [f, x] of pins) { a += x - dir * TIP_OFF[f - 1]; n++; }
+  a = n ? a / n : 0;
+  const x = [0];
+  for (let f = 1; f <= 5; f++) x[f] = pins.has(f) ? pins.get(f) : a + dir * TIP_OFF[f - 1];
+  keepOrder(x, (f) => pins.has(f), dir);
+  return x;
+}
+// Le dita libere non si incrociano: restano in ordine rispetto a quelle che premono
+function keepOrder(x, fixed, dir) {
+  const u = (f) => x[f] * dir;                       // coordinate "a specchio": il pollice ha sempre la u più piccola
+  for (let f = 2; f <= 5; f++) if (!fixed(f) && u(f) < u(f - 1) + 0.62) x[f] = (u(f - 1) + 0.62) * dir;
+  for (let f = 4; f >= 1; f--) if (!fixed(f) && u(f) > u(f + 1) - 0.62) x[f] = (u(f + 1) - 0.62) * dir;
+}
+
+// =====================================================================
+// TASTIERA CON LE MANI
+// =====================================================================
+const Piano = {
+  on: true, v0: 0, v1: 15, lastFrame: 0,
+
+  init() {
+    this.canvas = $("pianoCanvas");
+    this.ctx = this.canvas.getContext("2d");
+    this.off = document.createElement("canvas");
+    this.octx = this.off.getContext("2d");
+    this.on = Store.get("piano", true) !== false;
+    $("pianoHide").onclick = () => this.setOn(false);
+    ui.pianoMode.onclick = () => this.setOn(!this.on);
+    const player = $("player");
+    const setBar = () => document.documentElement.style.setProperty("--playerH", (player.offsetHeight || 84) + "px");
+    if (window.ResizeObserver) new ResizeObserver(setBar).observe(player);
+    setBar();
+  },
+
+  setOn(v) {
+    this.on = v; Store.set("piano", v);
+    this.update();
+    if (v) toast("Tastiera con le mani attiva");
+  },
+
+  hasHands() { return S.loaded && (Fingering.hands.R.length || Fingering.hands.L.length); },
+
+  update() {
+    const show = this.on && this.hasHands();
+    document.documentElement.classList.toggle("kb", !!show);
+    ui.pianoMode.classList.toggle("on", this.on);
+    ui.pianoMode.style.display = this.hasHands() ? "" : "none";
+    if (show) { this.resize(); this.draw(); }
+  },
+
+  resize() {
+    const c = this.canvas, w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h) return;
+    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+      c.width = this.off.width = Math.round(w * dpr);
+      c.height = this.off.height = Math.round(h * dpr);
+    }
+    this.W = w; this.H = h; this.dpr = dpr;
+  },
+
+  // Fermo: mostro le dita delle note sotto il cursore
+  draw() {
+    if (!this.on || !this.hasHands()) return;
+    const st = S.steps[Math.min(S.idx, S.steps.length - 1)];
+    this.frame(st ? st.base + 1e-4 : 0, true);
+  },
+
+  // Stato di una mano all'istante t (secondi alla velocità 100%)
+  handAt(h, t) {
+    const E = Fingering.hands[h];
+    if (!E.length) return null;
+    let lo = 0, hi = E.length - 1, i = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (E[mid].base <= t + 1e-6) { i = mid; lo = mid + 1; } else hi = mid - 1; }
+    const a = E[Math.max(i, 0)], b = i >= 0 ? E[i + 1] : null;
+    const x = a.pose.slice();
+    if (b) {                                       // la mano si sposta poco prima delle note successive
+      const win = Math.min((b.base - a.base) * 0.5, 0.25), start = b.base - win;
+      if (t > start) {
+        let p = (t - start) / win; p = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+        for (let f = 1; f <= 5; f++) x[f] = a.pose[f] + (b.pose[f] - a.pose[f]) * p;
+      }
+    }
+    const pressed = [];                            // note che suonano adesso
+    for (let k = i; k >= 0 && E[k].base >= t - this.maxBack(h); k--)
+      for (const g of E[k].notes)
+        if (t < E[k].base + Math.max(0.06, g.dur * 0.92) && !pressed.some(p => p.midi === g.midi)) pressed.push(g);
+    const down = {};
+    for (const g of pressed) if (g.finger && !down[g.finger]) { down[g.finger] = g.midi; x[g.finger] = keyX(g.midi); }
+    keepOrder(x, (f) => down[f] !== undefined, h === "R" ? 1 : -1);
+    // inquadratura: dove sarà la mano nei prossimi 2 secondi
+    let min = Math.min(...x.slice(1)) - 1.2, max = Math.max(...x.slice(1)) + 1.2;
+    for (let k = Math.max(i, 0); k < E.length && E[k].base <= t + 2; k++) { min = Math.min(min, E[k].min); max = Math.max(max, E[k].max); }
+    return { x, down, pressed, min, max };
+  },
+  maxBack(h) { return Fingering.maxDur[h] + 0.05; },
+
+  frame(t, snap) {
+    if (!this.on || !this.hasHands()) return;
+    if (!this.W) this.resize();
+    if (!this.W) return;
+    const hands = { L: this.handAt("L", t), R: this.handAt("R", t) };
+    // inquadratura che segue le mani
+    const minW = this.W < 500 ? 15 : this.W < 900 ? 22 : 30;
+    let lo = Infinity, hi = -Infinity;
+    for (const h of ["L", "R"]) if (hands[h]) { lo = Math.min(lo, hands[h].min); hi = Math.max(hi, hands[h].max); }
+    let w = Math.max(minW, hi - lo + 1), c = (lo + hi) / 2;
+    w = Math.min(52, w);
+    let t0 = Math.max(0, Math.min(52 - w, c - w / 2)), t1 = t0 + w;
+    const now = performance.now();
+    if (snap || !this.lastFrame) { this.v0 = t0; this.v1 = t1; }
+    else {
+      const k = 1 - Math.exp(-(now - this.lastFrame) / 380);
+      this.v0 += (t0 - this.v0) * k; this.v1 += (t1 - this.v1) * k;
+    }
+    this.lastFrame = snap ? 0 : now;
+    this.render(hands);
+  },
+
+  render(hands) {
+    const { ctx, W, H, dpr } = this;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const kw = W / (this.v1 - this.v0), X = (u) => (u - this.v0) * kw;
+    const Hk = Math.round(H * 0.5), bh = Hk * 0.6;
+    const TINT = { R: ["#a9c0d6", "#5d7d9c"], L: ["#bccba6", "#73905c"] };   // destra blu, sinistra salvia
+    const keyHand = new Map();
+    for (const h of ["L", "R"]) if (hands[h]) for (const g of hands[h].pressed) keyHand.set(g.midi, h);
+
+    // sfondo sotto la tastiera
+    ctx.fillStyle = "#ece6da"; ctx.fillRect(0, Hk, W, H - Hk);
+    ctx.fillStyle = "#d9d1c2"; ctx.fillRect(0, 0, W, 3);
+    // tasti bianchi
+    const w0 = Math.max(0, Math.floor(this.v0)), w1 = Math.min(51, Math.ceil(this.v1));
+    ctx.font = `600 ${Math.max(8, Math.min(11, kw * 0.38))}px system-ui, sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    for (let wi = w0; wi <= w1; wi++) {
+      const m = whiteMidi(wi), x = X(wi);
+      const h = keyHand.get(m);
+      ctx.fillStyle = h ? TINT[h][0] : "#fffdf8";
+      ctx.fillRect(x, 3, kw, Hk - 3);
+      ctx.strokeStyle = "#c9c1b2"; ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(x) + 0.5, 3.5, kw, Hk - 4);
+      if (m % 12 === 0 && kw > 11) {
+        ctx.fillStyle = m === 60 ? "#56718e" : "#a39a8b";
+        ctx.fillText(m === 60 ? "Do" : "Do", x + kw / 2, Hk - 6);
+        if (m === 60) { ctx.fillRect(x + kw / 2 - 5, Hk - 4, 10, 2); }
+      }
+    }
+    // tasti neri
+    for (let wi = w0 - 1; wi <= w1; wi++) {
+      const m = whiteMidi(wi) + 1;
+      if (wi < 0 || m > 108 || !isBlack(m)) continue;
+      const cx = X(wi + 1), bw = kw * 0.58, h = keyHand.get(m);
+      ctx.fillStyle = h ? TINT[h][1] : "#2f3236";
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(cx - bw / 2, 0, bw, bh, [0, 0, 3, 3]) : ctx.rect(cx - bw / 2, 0, bw, bh); ctx.fill();
+      if (!h) { ctx.fillStyle = "rgba(255,255,255,.12)"; ctx.fillRect(cx - bw / 2 + 2, bh - 7, bw - 4, 4); }
+    }
+    ctx.fillStyle = "rgba(46,50,54,.10)"; ctx.fillRect(0, Hk, W, 3);   // ombra del bordo dei tasti
+
+    // mani: disegnate su un foglio a parte e appoggiate semitrasparenti, così i tasti si intravedono
+    const o = this.octx;
+    o.setTransform(dpr, 0, 0, dpr, 0, 0);
+    o.clearRect(0, 0, W, H);
+    const geo = {};
+    for (const h of ["L", "R"]) if (hands[h]) geo[h] = this.handGeometry(hands[h], h === "R" ? 1 : -1, kw, X, Hk, bh, H);
+    for (const pass of [0, 1]) for (const h of ["L", "R"]) if (geo[h]) this.paintHand(o, geo[h], pass);
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 0.9; ctx.drawImage(this.off, 0, 0); ctx.restore();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // cerchietti con il numero del dito (rosso = dito che suona)
+    for (const h of ["L", "R"]) {
+      const g = geo[h];
+      if (!g) continue;
+      const r = Math.max(7, Math.min(13, kw * 0.38));
+      for (let f = 1; f <= 5; f++) {
+        const { tx, ty } = g.f[f], on = g.down[f] !== undefined, rr = on ? r * 1.15 : r;
+        ctx.beginPath(); ctx.arc(tx, ty, rr, 0, Math.PI * 2);
+        ctx.fillStyle = on ? "#cf3f36" : "#fffdf8"; ctx.fill();
+        ctx.lineWidth = on ? 1.6 : 1.2; ctx.strokeStyle = on ? "#9e2c25" : "#8a7f70"; ctx.stroke();
+        ctx.fillStyle = on ? "#fff" : "#3a3530";
+        ctx.font = `700 ${Math.round(rr * 1.2)}px Georgia, "Times New Roman", serif`;
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(String(f), tx, ty + 0.5);
+      }
+      if (g.labelW > 34) {
+        ctx.font = `italic 500 ${Math.max(10, Math.min(13, kw * 0.42))}px system-ui, sans-serif`;
+        ctx.fillStyle = "rgba(110,96,78,.75)"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+        ctx.fillText(h === "R" ? "destra" : "sinistra", g.labelX, Math.min(H - 8, H * 0.5 + (H * 0.5) * 0.62));
+      }
+    }
+  },
+
+  handGeometry(st, dir, kw, X, Hk, bh, H) {
+    const R = H - Hk;
+    const fw = Math.max(9, Math.min(30, kw * 0.74));               // larghezza di un dito
+    const pc = (st.x[2] + st.x[3] + st.x[4] + st.x[5]) / 4;       // centro del palmo (in tasti bianchi)
+    const rest = [0, 0.97, 0.93, 0.90, 0.93, 0.97];                // punte appoggiate sul bordo dei tasti
+    const kn = [0, 0.62, 0.30, 0.26, 0.30, 0.38];                  // altezza delle nocche (frazione della zona mani)
+    const f = [null];
+    for (let i = 1; i <= 5; i++) {
+      const tx = X(st.x[i]), m = st.down[i];
+      let ty;
+      if (m !== undefined) ty = isBlack(m) ? bh * 0.74 : Hk * (i === 1 ? 0.84 : 0.79);   // dito che preme: entra nel tasto
+      else ty = Hk * rest[i] + (i === 1 ? R * 0.12 : 0);
+      let kx, ky;
+      if (i === 1) { kx = X(pc - dir * 1.7); ky = Hk + R * kn[1]; }
+      else { kx = X(pc + dir * (i - 3.5) * 0.86); ky = Hk + R * kn[i]; }
+      f.push({ tx, ty, kx, ky, w: i === 1 ? fw * 1.1 : i === 5 ? fw * 0.9 : fw });
+    }
+    const side = (d) => X(pc + dir * d);
+    const palm = [                                                // contorno del palmo, dal lato del pollice
+      [side(-1.05), Hk + R * kn[2] + 2],
+      [side(1.75), Hk + R * kn[5] + 2],
+      [side(1.65), Hk + R * 0.8],
+      [side(1.25), H + 8],
+      [side(-1.15), H + 8],
+      [side(-1.55), Hk + R * 0.78],
+    ];
+    return { f, palm, fw, down: st.down, labelX: side(0.2), labelW: Math.abs(side(1.2) - side(-1.2)) };
+  },
+
+  paintHand(o, g, pass) {
+    const outline = pass === 0;
+    o.lineCap = "round"; o.lineJoin = "round";
+    o.strokeStyle = o.fillStyle = outline ? "#b39d80" : "#f4e8d8";
+    const extra = outline ? 2.4 : 0;
+    // palmo con angoli arrotondati
+    const P = g.palm, r = g.fw * 0.6;
+    o.beginPath();
+    o.moveTo((P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2);
+    for (let i = 1; i <= P.length; i++) {
+      const c = P[i % P.length], n = P[(i + 1) % P.length];
+      o.arcTo(c[0], c[1], n[0], n[1], r);
+    }
+    o.closePath();
+    o.lineWidth = 2 + extra; o.stroke(); o.fill();
+    // dita, leggermente curve
+    for (let i = 1; i <= 5; i++) {
+      const p = g.f[i];
+      o.lineWidth = p.w + extra;
+      o.beginPath(); o.moveTo(p.kx, p.ky);
+      const mx = (p.kx + p.tx) / 2 + (i === 1 ? (p.tx - p.kx) * 0.15 : 0), my = (p.ky + p.ty) / 2 + (p.ky - p.ty) * 0.08;
+      o.quadraticCurveTo(mx, my, p.tx, p.ty + p.w * 0.25);
+      o.stroke();
+    }
+    if (!outline) {                                               // pieghe delle nocche, appena accennate
+      o.strokeStyle = "rgba(179,157,128,.45)"; o.lineWidth = 1.2;
+      for (let i = 2; i <= 5; i++) {
+        const p = g.f[i], y = p.ky - (p.ky - p.ty) * 0.42, x = p.kx + (p.tx - p.kx) * 0.42;
+        o.beginPath(); o.moveTo(x - p.w * 0.28, y); o.lineTo(x + p.w * 0.28, y); o.stroke();
+      }
+    }
+  },
 };
 
 // =====================================================================
@@ -1154,6 +1632,7 @@ async function loadScore(content, fileName, remember) {
     S.names = new Set(data && data.names || []);
     S.fingers = (data && data.fingers) || {};
     S.offsets = (data && data.offsets) || {};
+    Fingering.compute();
     setMode(null);
     indexNotes(); renderMarks();
     ui.tools.classList.add("show");
@@ -1167,6 +1646,7 @@ async function loadScore(content, fileName, remember) {
     ui.saveHint.style.display = "block";
     if (data && data.speed) setSpeed(data.speed, false);
     updatePosition(); updateSpeedLabel();
+    Piano.update();
     window.scrollTo(0, 0);
     if (!data || !data.speed) setTimeout(chooseSpeed, 250);   // prima apertura: scegli la velocità
     if (remember) {
@@ -1175,7 +1655,7 @@ async function loadScore(content, fileName, remember) {
     Sound.load();   // scarica subito i suoni del pianoforte
   } catch (err) {
     console.error(err);
-    S.loaded = false; S.current = null;
+    S.loaded = false; S.current = null; Piano.update();
     ui.saveXmlBtn.style.display = "none"; ui.saveHint.style.display = "none";
     ui.score.style.display = "none";
     ui.player.classList.remove("show");
@@ -1591,6 +2071,7 @@ function followLoop() {
     S.osmd.cursor.next(); S.idx++; moved = true;
   }
   if (moved) updatePosition();
+  Piano.frame(b, false);
   S.raf = requestAnimationFrame(followLoop);
 }
 
@@ -1601,6 +2082,7 @@ function pause() {
   Sound.silenceAll();
   setPlayIcon();
   keepScreenOn(false);
+  Piano.draw();
 }
 
 function stop() {
@@ -1609,10 +2091,11 @@ function stop() {
   S.idx = 0;
   S.osmd.cursor.reset();
   updatePosition();
+  Piano.draw();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-function finished() { pause(); S.idx = S.steps.length - 1; toast("Fine del brano"); }
+function finished() { pause(); S.idx = S.steps.length - 1; Piano.draw(); toast("Fine del brano"); }
 
 const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.87l10.4-6.5a1 1 0 0 0 0-1.74L9.5 4.63A1 1 0 0 0 8 5.5z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>';
@@ -1667,6 +2150,7 @@ let resizeTimer = null;
 window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
+    if (S.loaded) { Piano.resize(); Piano.draw(); }
     if (!S.loaded || Math.abs(window.innerWidth - S.renderedWidth) < 40) return;
     const was = S.playing; pause(); rerender(); if (was) play();
   }, 350);
@@ -1678,6 +2162,7 @@ S.metronome = ui.metro.checked = !!Store.get("metro", false);
 S.zoom = Store.get("zoom", defaultZoom());
 updateSpeedLabel();
 setPlayIcon();
+Piano.init();
 </script>
 </body>
 </html>
